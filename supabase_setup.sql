@@ -399,15 +399,34 @@ set search_path = ''
 as $$
 declare
   v_name text;
+  v_athlete_id uuid;
+  v_role text;
 begin
   v_name := coalesce(
     nullif(btrim(new.raw_user_meta_data ->> 'full_name'), ''),
     nullif(split_part(coalesce(new.email, ''), '@', 1), ''),
     'Novo atleta'
   );
+
+  -- O perfil é criado pelo servidor; o cliente nunca escolhe o papel.
   insert into public.profiles (user_id, display_name, full_name, role)
   values (new.id, v_name, v_name, 'student')
   on conflict (user_id) do nothing;
+
+  -- Toda conta student recebe uma ficha esportiva e vínculo automático.
+  select coalesce(nullif(btrim(p.full_name), ''), nullif(btrim(p.display_name), ''), v_name),
+         p.athlete_id, p.role
+    into v_name, v_athlete_id, v_role
+    from public.profiles p
+   where p.user_id = new.id;
+
+  if v_role = 'student' and v_athlete_id is null then
+    insert into public.athletes (name) values (v_name) returning id into v_athlete_id;
+    update public.profiles
+       set athlete_id = v_athlete_id, updated_at = now()
+     where user_id = new.id and role = 'student' and athlete_id is null;
+  end if;
+
   return new;
 end;
 $$;

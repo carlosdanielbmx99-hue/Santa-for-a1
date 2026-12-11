@@ -86,7 +86,7 @@
       throw new Error(error.message || "Não foi possível criar a conta.");
     }
     return { userId: data.user?.id || null, needsEmailConfirmation: !data.session,
-      message: "Cadastro recebido. A conta recebe automaticamente o papel de atleta e pode acessar o aplicativo após a confirmação do e-mail, se ela estiver habilitada no Supabase." };
+      message: "Cadastro recebido. O banco cria automaticamente o perfil e a ficha esportiva do atleta, vinculando os dois registros. O acesso fica disponível após a confirmação do e-mail, se ela estiver habilitada no Supabase." };
   }
 
   async function resetPassword(email) {

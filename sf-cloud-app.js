@@ -11,6 +11,47 @@
   const isAdmin = () => window.SF_AUTH_USER?.role === "admin";
   const isStudent = () => window.SF_AUTH_USER?.role === "student";
   let busy = false;
+  const MODULE_NAMES = ["athletes", "trainings", "attendance", "games", "notices"];
+  window.SF_MODULE_STATUS = window.SF_MODULE_STATUS || {};
+  MODULE_NAMES.forEach((name) => {
+    if (!window.SF_MODULE_STATUS[name]) {
+      window.SF_MODULE_STATUS[name] = { status: "loading", error: null };
+    }
+  });
+
+  function setModuleStatus(name, status, error = null) {
+    if (!MODULE_NAMES.includes(name)) return;
+    window.SF_MODULE_STATUS[name] = {
+      status,
+      error: status === "error" ? String(error || "Erro desconhecido") : null
+    };
+    window.dispatchEvent(new CustomEvent("sf:module-status", {
+      detail: { module: name, ...window.SF_MODULE_STATUS[name] }
+    }));
+  }
+
+  function renderGamesContainerState() {
+    const box = $("gameList") || $("gamesList");
+    if (!box) return;
+    const st = window.SF_MODULE_STATUS.games;
+    if (st.status === "loading") {
+      box.innerHTML = `<div class="sf-module-state">Carregando jogos...</div>`;
+    } else if (st.status === "error") {
+      box.innerHTML = `<div class="sf-module-state sf-module-state--error">Erro ao carregar jogos: ${st.error}</div>`;
+    }
+  }
+
+  function renderNoticesContainerState() {
+    const box = $("noticeList") || $("noticesList");
+    if (!box) return;
+    const st = window.SF_MODULE_STATUS.notices;
+    if (st.status === "loading") {
+      box.innerHTML = `<div class="sf-module-state">Carregando comunicados...</div>`;
+    } else if (st.status === "error") {
+      box.innerHTML = `<div class="sf-module-state sf-module-state--error">Erro ao carregar comunicados: ${st.error}</div>`;
+    }
+  }
+
   let cloudNotices = [];
   let cloudGames = [];
   let cloudAttendanceRows = [];
@@ -136,33 +177,72 @@
         ? listRemote("attendance", { filters: { athlete_id: account.athleteId }, order: { column: "marked_at", ascending: false } })
         : listRemote("attendance", { order: { column: "marked_at", ascending: false } });
 
-      const [athleteRows, trainingRows, attendanceRows, gameRows, noticeRows] = await Promise.all([
+      MODULE_NAMES.forEach((m) => setModuleStatus(m, "loading", null));
+      renderGamesContainerState();
+      renderNoticesContainerState();
+
+      const [athleteRes, trainingRes, attendanceRes, gameRes, noticeRes] = await Promise.allSettled([
         athleteQuery,
         listRemote("trainings", { order: { column: "training_date", ascending: true } }),
         attendanceQuery,
-        // Jogos são um módulo complementar. Uma política RLS ausente em
-        // public.games não pode impedir o carregamento de atletas, treinos e frequência.
         listRemote("games", {
           select: student ? "id,opponent,game_date,game_time,place,home_score,away_score,created_at" : "*",
           order: { column: "game_date", ascending: true }
-        }).catch(error => {
-          console.warn("[Santa Força] Jogos indisponíveis pela política RLS; demais dados continuam:", error);
-          return [];
         }),
         listRemote("notices", { order: { column: "published_at", ascending: false }, limit: 100 })
       ]);
 
-      appState.athletes = athleteRows.map(mapAthlete);
-      appState.trainings = trainingRows.filter(row => !row.archived_at).map(mapTraining);
-      appState.archivedTrainings = trainingRows.filter(row => !!row.archived_at).map(mapTraining);
+      if (athleteRes.status === "fulfilled") {
+        appState.athletes = athleteRes.value.map(mapAthlete);
+        setModuleStatus("athletes", "ready", null);
+      } else {
+        appState.athletes = [];
+        setModuleStatus("athletes", "error", athleteRes.reason?.message || String(athleteRes.reason));
+      }
+
+      if (trainingRes.status === "fulfilled") {
+        appState.trainings = trainingRes.value.filter(row => !row.archived_at).map(mapTraining);
+        appState.archivedTrainings = trainingRes.value.filter(row => !!row.archived_at).map(mapTraining);
+        setModuleStatus("trainings", "ready", null);
+      } else {
+        appState.trainings = [];
+        appState.archivedTrainings = [];
+        setModuleStatus("trainings", "error", trainingRes.reason?.message || String(trainingRes.reason));
+      }
+
       appState.archivedAthletes = [];
-      appState.attendance = convertAttendance(attendanceRows);
-      cloudAttendanceRows = attendanceRows;
-      cloudGames = gameRows.map(row => mapGame(row, !student));
-      cloudNotices = noticeRows.map(mapNotice);
-      appState.games = cloudGames;
-      appState.notices = cloudNotices;
-      appState.attendanceRows = attendanceRows;
+
+      if (attendanceRes.status === "fulfilled") {
+        appState.attendance = convertAttendance(attendanceRes.value);
+        cloudAttendanceRows = attendanceRes.value;
+        appState.attendanceRows = attendanceRes.value;
+        setModuleStatus("attendance", "ready", null);
+      } else {
+        appState.attendance = {};
+        cloudAttendanceRows = [];
+        appState.attendanceRows = [];
+        setModuleStatus("attendance", "error", attendanceRes.reason?.message || String(attendanceRes.reason));
+      }
+
+      if (gameRes.status === "fulfilled") {
+        cloudGames = gameRes.value.map(row => mapGame(row, !student));
+        appState.games = cloudGames;
+        setModuleStatus("games", "ready", null);
+      } else {
+        cloudGames = [];
+        appState.games = [];
+        setModuleStatus("games", "error", gameRes.reason?.message || String(gameRes.reason));
+      }
+
+      if (noticeRes.status === "fulfilled") {
+        cloudNotices = noticeRes.value.map(mapNotice);
+        appState.notices = cloudNotices;
+        setModuleStatus("notices", "ready", null);
+      } else {
+        cloudNotices = [];
+        appState.notices = [];
+        setModuleStatus("notices", "error", noticeRes.reason?.message || String(noticeRes.reason));
+      }
 
       window.SF_CLOUD_READY = true;
       window.SF_CLOUD_NOTICES = cloudNotices;
@@ -175,6 +255,8 @@
         });
       }
       if (typeof window.SF_APP_REFRESH === "function") window.SF_APP_REFRESH();
+      renderGamesContainerState();
+      renderNoticesContainerState();
       if (window.sfUIv2?.refresh) window.sfUIv2.refresh();
       banner(`Dados sincronizados com o Supabase. ${student ? "Você está vendo somente sua ficha e sua frequência, além da agenda e dos comunicados liberados." : "Cadastros, agenda e chamadas foram carregados do banco."}`, "success");
       window.dispatchEvent(new CustomEvent("sf:cloud-loaded", { detail: { role: account.role } }));
@@ -286,8 +368,16 @@
 
   async function saveNotice(form) {
     requireAdmin();
+    const authUserId = window.SF_AUTH_USER?.id;
+    if (!authUserId) {
+      throw new Error("É necessário estar autenticado com um usuário válido para salvar o comunicado.");
+    }
     const id = form.dataset.editId;
-    const payload = { title: $("noticeTitle").value.trim(), body: $("noticeBody").value.trim() };
+    const payload = {
+      title: $("noticeTitle").value.trim(),
+      body: $("noticeBody").value.trim(),
+      published_by: authUserId
+    };
     if (!payload.title || !payload.body) throw new Error("Preencha o título e a mensagem do comunicado.");
     if (id) await window.SF_DATA.update("notices", id, payload);
     else await window.SF_DATA.insert("notices", payload);

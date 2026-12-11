@@ -1,0 +1,79 @@
+
+name: Gerar APK Android
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar projeto
+        uses: actions/checkout@v4
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Preparar Capacitor
+        run: |
+          cat > package.json <<'EOF'
+          {
+            "name": "santa-forca-android",
+            "version": "2.2.2",
+            "private": true
+          }
+          EOF
+
+          npm install --save-exact @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "br.com.santaforca.app",
+            "appName": "Santa Força",
+            "webDir": "www"
+          }
+          EOF
+
+      - name: Preparar arquivos do aplicativo
+        run: |
+          mkdir -p www
+          find . -maxdepth 1 -mindepth 1 \
+            ! -name ".git" \
+            ! -name ".github" \
+            ! -name "node_modules" \
+            ! -name "www" \
+            ! -name "android" \
+            ! -name "package.json" \
+            ! -name "package-lock.json" \
+            ! -name "capacitor.config.json" \
+            -exec cp -R {} www/ \;
+
+      - name: Criar projeto Android
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Compilar APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Disponibilizar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Santa-Forca-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          

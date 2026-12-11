@@ -63,11 +63,31 @@
     if (error) throw error;
     return data;
   }
+  async function upsert(table, rows, onConflict) {
+    assertTable(table);
+    if (account()?.role !== "admin" || !ADMIN_WRITE.has(table)) throw new Error("Somente o administrador pode gravar estes dados.");
+    if (!onConflict) throw new Error("Informe a chave de conflito para evitar registros duplicados.");
+    const sb = await client();
+    const { data, error } = await sb.from(table).upsert(rows, { onConflict }).select();
+    if (error) throw error;
+    return data || [];
+  }
   async function remove(table, id, idColumn = "id") {
     assertTable(table);
     if (account()?.role !== "admin" || !ADMIN_WRITE.has(table)) throw new Error("Somente o administrador pode excluir estes dados.");
     const sb = await client();
     const { error } = await sb.from(table).delete().eq(idColumn, id);
+    if (error) throw error;
+    return true;
+  }
+  async function removeWhere(table, filters) {
+    assertTable(table);
+    if (account()?.role !== "admin" || !ADMIN_WRITE.has(table)) throw new Error("Somente o administrador pode excluir estes dados.");
+    if (!filters || !Object.keys(filters).length) throw new Error("A exclusão exige pelo menos um filtro específico.");
+    const sb = await client();
+    let query = sb.from(table).delete();
+    for (const [column, value] of Object.entries(filters)) query = query.eq(column, value);
+    const { error } = await query;
     if (error) throw error;
     return true;
   }
@@ -99,5 +119,5 @@
       return () => { if (channel) sb.removeChannel(channel); };
     });
   }
-  window.SF_DATA = Object.freeze({ list, insert, update, remove, uploadPrivate, downloadPrivate, subscribe });
+  window.SF_DATA = Object.freeze({ list, insert, upsert, update, remove, removeWhere, uploadPrivate, downloadPrivate, subscribe });
 })();

@@ -1,5 +1,5 @@
-const CACHE_NAME = "santa-forca-shell-v222";
-const PRECACHE = ["./", "./index.html", "./styles.css", "./app.js", "./enhancements.js", "./ui-v2.js", "./ui-v2.css", "./brand.svg", "./hero-banner.svg", "./santa-forca-dunk-crest.png", "./santa-forca-app-icon.png", "./manifest.webmanifest", "./modules-v21.js", "./santa-forca-paraiba-crest.png", "./supabase-config.js", "./auth-supabase.js", "./sf-data-supabase.js", "./MIGRACAO-2.2.1-TABELAS-AUSENTES.sql", "./AUTHENTICATION_SETUP.md"];
+const CACHE_NAME = "santa-forca-shell-v223";
+const PRECACHE = ["./", "./index.html", "./styles.css", "./app.js", "./enhancements.js", "./ui-v2.js", "./ui-v2.css", "./brand.svg", "./hero-banner.svg", "./santa-forca-dunk-crest.png", "./santa-forca-app-icon.png", "./manifest.webmanifest", "./modules-v21.js", "./santa-forca-paraiba-crest.png", "./supabase-config.js", "./auth-supabase.js", "./sf-data-supabase.js", "./sf-cloud-app.js", "./MIGRACAO-2.2.1-TABELAS-AUSENTES.sql", "./AUTHENTICATION_SETUP.md"];
 self.addEventListener("install", event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);

@@ -8,9 +8,9 @@
  const notify=m=>{if(typeof window.toast==='function')window.toast(m);else{const t=$('toast');if(t){t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2200)}}};
  const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
  const dateNow=()=>new Date().toISOString().slice(0,10);
- const getCore=()=>read('santa-forca-demo-v1',{athletes:[],trainings:[],attendance:{}})||{};
+ const getCore=()=>window.SF_APP_DATA||read('santa-forca-demo-v1',{athletes:[],trainings:[],attendance:{}})||{};
  const athletes=()=>Array.isArray(getCore().athletes)?getCore().athletes:[];
- const games=()=>read('sf-games',[]).filter(Boolean);
+ const games=()=>window.SF_CLOUD_READY&&Array.isArray(window.SF_APP_DATA?.games)?window.SF_APP_DATA.games:read('sf-games',[]).filter(Boolean);
  const exerciseSeed=[
   ['Drible de controle','Fundamentos','15 min','Controle baixo, alternância de mãos e proteção da bola.','Todas'],
   ['Mudança de direção','Drible','12 min','Cones em zigue-zague com aceleração após cada mudança.','Armador · Ala'],
@@ -26,10 +26,10 @@
   ['Pés e equilíbrio','Preparação física','8 min','Ativação, equilíbrio unilateral e aterrissagem controlada.','Todas']
  ].map((x,i)=>({id:'seed-'+i,name:x[0],category:x[1],duration:x[2],description:x[3],positions:x[4],seed:true}));
  const navItems=[
-  ['player-profiles','user-round','Perfis dos atletas','Ficha individual, foto, posição e dados do jogador'],
+  ['player-profiles','user-round','Fichas individuais','Abra a ficha pelo cadastro de atletas; dados complementares ainda são locais'],
   ['performance','chart-no-axes-combined','Estatísticas individuais','Dados por atleta e por partida'],
   ['assessments','activity','Avaliações físicas','Histórico de medidas e testes'],
-  ['training-plans','clipboard-list','Planos de treinamento','Rotinas por objetivo e posição'],
+  ['training-plans','clipboard-list','Planos de treino (local)','Planejamento complementar ainda não sincronizado com as sessões'],
   ['exercises','dumbbell','Biblioteca de exercícios','Fundamentos, instruções e referências'],
   ['lineup','users','Escalação digital','Titulares, reservas e convocação'],
   ['tactics','workflow','Quadro tático','Desenhe e salve jogadas na quadra'],

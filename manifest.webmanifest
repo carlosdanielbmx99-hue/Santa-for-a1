@@ -1,7 +1,7 @@
 {
-  "name": "Santa Força — Gestão Esportiva 2.2.2",
+  "name": "Santa Força — Gestão Esportiva 2.2.3",
   "short_name": "Santa Força",
-  "description": "Nossa terra, nossa força, nosso jogo. Gestão esportiva paraibana de basquete.",
+  "description": "Nossa terra, nossa força, nosso jogo. Gestão esportiva social paraibana, com suporte a diferentes modalidades.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#070809",
@@ -14,5 +14,5 @@
       "purpose": "any maskable"
     }
   ],
-  "version": "2.2.2"
+  "version": "2.2.3"
 }

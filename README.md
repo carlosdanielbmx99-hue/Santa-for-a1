@@ -1,43 +1,52 @@
-# Santa Força — Gestão Esportiva 2.2.2
+# Santa Força — Gestão Esportiva 2.2.3
 
-PWA mobile-first do projeto Santa Força Basquete Social. Identidade visual preto/dourado com detalhes em vermelho, escudo paraibano e o slogan **“Nossa terra, nossa força, nosso jogo.”** Esta entrega dá continuidade ao aplicativo existente; não é uma recriação.
+PWA mobile-first do projeto Santa Força. Mantém a identidade visual preta e dourada, detalhes em vermelho, escudo com referência à Paraíba e o slogan **“Nossa terra, nossa força, nosso jogo.”** Esta versão dá continuidade ao projeto existente; não é uma recriação.
 
-## Estado real desta versão
+## O que está conectado ao Supabase nesta versão
 
-- O acesso à aplicação exige autenticação pelo Supabase. O atalho de demonstração que criava uma sessão administrativa fictícia foi removido.
-- O papel (`admin` ou `student`) é consultado em `public.profiles`; o cliente não concede privilégios administrativos.
-- O arquivo `supabase-config.js` contém a Project URL e a Publishable key pública do projeto já utilizado. Nenhuma Secret/service_role deve ser colocada no frontend.
-- O administrador existente deve ser preservado. Não recrie a conta nem altere seu papel durante esta atualização.
-- Os módulos esportivos continuam salvando os dados em `localStorage` neste aparelho. A camada `SF_DATA` existe, mas ainda não foi conectada aos módulos; portanto, não há sincronização multiaparelho nem chat em tempo real.
-- O cadastro de atleta ainda não possui formulário integrado à interface. A função de cadastro existente no módulo de autenticação não significa que o fluxo esteja disponível ao usuário.
-- Recuperação e atualização de senha estão implementadas parcialmente e ainda precisam de teste real no navegador com uma conta autorizada.
-- O projeto continua sendo uma PWA. Esta entrega não inclui projeto Android nativo, Capacitor ou APK.
+Depois que a autenticação e as políticas remotas permitem a consulta, a camada `sf-cloud-app.js` carrega e grava os módulos centrais em uma fonte compartilhada:
 
-## Funcionalidades presentes no aplicativo
+- fichas básicas de atletas;
+- treinamentos publicados e arquivamento lógico de treinamentos;
+- chamadas/frequência por treino e atleta;
+- jogos, incluindo partidas finalizadas pelo placar ao vivo;
+- comunicados.
 
-O projeto preserva as áreas já existentes de atletas, treinamentos, frequência/chamadas, relatórios, calendário, jogos, comunicados, notificações, chat demonstrativo, perfil, configurações e módulos esportivos complementares: estatísticas, avaliações esportivas, planos de treino, biblioteca de exercícios, escalações, quadro tático, placar, competições, galeria, documentos, lembretes e assistente esportivo local.
+A agenda/calendário consome os mesmos registros de treinamentos e jogos. Exibir um jogo no calendário e na área de jogos não cria dois registros. A frequência e os relatórios leem o mesmo conjunto de marcações; o administrador registra cada presença uma única vez. O atleta consulta somente a própria ficha básica e a própria frequência, além dos treinamentos, jogos (sem a lista de convocados) e comunicados liberados.
 
-A presença de uma tela ou módulo não significa que seus dados estejam sincronizados com o Supabase. Os registros esportivos permanecem locais até que cada módulo seja integrado e testado individualmente.
+A gravação administrativa só mostra confirmação depois que o Supabase retorna sucesso. Em erro de consulta, os dados compartilhados não são substituídos por valores antigos do `localStorage` como se fossem oficiais.
 
-## Supabase: preservação do ambiente existente
+## Limitações conhecidas — não apresentar como sincronizado
 
-O projeto Supabase já foi configurado em etapas anteriores. **Não execute novamente `supabase_setup.sql`, não execute a migração 2.2.1 e não recrie tabelas, políticas RLS, funções, gatilhos ou a conta administrativa.** Os arquivos SQL foram mantidos no ZIP apenas como histórico/referência; não fazem parte de uma etapa a executar nesta atualização.
+- A tela de criação de conta para atleta ainda não existe na interface. `signUpAthlete` é uma função disponível no módulo de autenticação, não um fluxo completo apresentado ao usuário.
+- A conta `student` precisa estar associada a uma ficha por `profiles.athlete_id`. A atualização desse campo é deliberadamente bloqueada no cliente; o esquema fornecido não contém um procedimento RPC seguro de associação acessível pelo aplicativo. A associação precisa ser feita pelo proprietário por um procedimento administrativo seguro no Supabase.
+- A ficha complementar do atleta (nickname, posição, camisa, altura, peso, biografia e foto), estatísticas, avaliações físicas, planos, biblioteca, escalações, quadro tático, competições complementares, galeria, documentos e lembretes ainda têm partes locais. Os perfis individuais abrem pelo cadastro de Atletas, mas seus campos extras não sincronizam entre aparelhos.
+- O plano de treino não possui vínculo de chave estrangeira com a sessão em `public.trainings` no esquema fornecido. Por isso, esta versão não inventa uma associação automática entre plano e sessão.
+- O esquema SQL fornecido não contém uma tabela própria de modalidades. A navegação já usa “Modalidades”, mas a classificação real por modalidade e as experiências específicas de cada esporte exigem evolução segura do esquema e das telas.
+- Escalação e quadro tático permanecem funções distintas, locais e voltadas ao basquete. Permaneceram separadas para não misturar funções diferentes nem apresentar sincronização inexistente.
+- O chat continua demonstrativo/local; não é chat privado ou em tempo real.
+- A exclusão de atletas está bloqueada. A tabela fornecida não tem `archived_at` e a frequência possui referências com `ON DELETE RESTRICT`; apagar fichas poderia comprometer o histórico.
 
-Nenhuma alteração foi feita no banco de dados nesta correção. A autorização efetiva continua dependendo das políticas RLS existentes no Supabase, que precisam ser verificadas em uma auditoria própria antes de usar dados reais.
+## Autenticação e segurança
 
-## Arquivos principais
+- O aplicativo exige Supabase Auth. A seleção “Administrador/Atleta” apenas escolhe o fluxo; o papel real vem de `public.profiles`.
+- Uma conta `student` sem `athlete_id` é bloqueada no login.
+- O cliente não permite alterar `role`, `athlete_id` ou `user_id` em `profiles`.
+- `supabase-config.js` foi preservado. Ele contém somente a configuração pública usada pelo aplicativo. Nunca colocar `service_role` ou segredo no frontend.
+- A configuração remota de RLS, URLs de autenticação, SMTP e gatilhos não foi alterada nem validada contra o projeto remoto nesta entrega.
 
-- `index.html`: interface e lógica principal do aplicativo.
-- `modules-v21.js` e `enhancements.js`: módulos e funcionalidades complementares, ainda com persistência local.
-- `supabase-config.js`: Project URL e Publishable key pública.
-- `auth-supabase.js`: autenticação, consulta do perfil e validação do papel.
-- `sf-data-supabase.js`: camada de dados Supabase ainda não conectada aos módulos esportivos.
-- `sw.js` e `manifest.webmanifest`: instalação PWA e cache.
-- `supabase_setup.sql` e `MIGRACAO-2.2.1-TABELAS-AUSENTES.sql`: arquivos históricos; **não executar novamente**.
-- `AUTHENTICATION_SETUP.md`: estado e cuidados do login no ambiente existente.
+**Não execute novamente** `supabase_setup.sql`, `MIGRACAO-2.2.1-TABELAS-AUSENTES.sql` nem outros SQLs históricos deste pacote. Eles foram mantidos para referência. Nenhuma operação foi executada no banco remoto.
 
-## Testes e limitações
+## Arquivos principais alterados
 
-A integridade do ZIP e a sintaxe JavaScript podem ser verificadas estaticamente. Isso não substitui teste de navegador, autenticação real, validação das políticas RLS, Storage ou teste em dispositivos. Consulte `CORRECOES-2.2.2.md` e `TESTES-2.2.0.md` para os registros desta entrega.
+- `index.html`: dashboard, navegação Modalidades, entradas de módulos, ligação das fichas individuais ao cadastro, fluxo de jogos/calendário e textos de estado.
+- `sf-cloud-app.js`: sincronização remota dos módulos centrais e proteção das gravações.
+- `sf-data-supabase.js`: operações de upsert e exclusão filtrada para chamadas sem duplicação.
+- `auth-supabase.js`: redirecionamento seguro de confirmação/recuperação e mensagens de limite de e-mail.
+- `modules-v21.js`: leitura dos dados centrais remotos quando disponíveis; os dados complementares continuam locais.
+- `sw.js` e `manifest.webmanifest`: versão/cache PWA 2.2.3 e pré-cache da nova camada de sincronização.
+- `README.md`, `AUTHENTICATION_SETUP.md`, `CORRECOES-2.2.3.md`, `TESTES-2.2.3.md`: documentação do estado real e validações.
 
-Antes de inserir dados reais — especialmente dados de adolescentes — é necessário validar permissões, privacidade, consentimento aplicável, moderação e backups seguros.
+## Testes e limites desta entrega
+
+Foram verificadas a integridade do ZIP original, a sintaxe dos arquivos JavaScript (incluindo scripts inline do HTML), IDs HTML duplicados e referências locais de arquivos. Isso é validação estática; não comprova login real, políticas RLS, envio de e-mail, Storage nem persistência no Supabase remoto. Faça o roteiro de `TESTES-2.2.3.md` com as contas reais autorizadas antes de usar dados de participantes.

@@ -1,124 +1,123 @@
-// Santa Força 2.2.5 — Camada de Dados Supabase
-(function (global) {
+/* Santa Força — camada de dados remotos. RLS no Supabase é a autoridade final. */
+(() => {
   "use strict";
-
   const TABLES = new Set([
-    "athletes",
-    "profiles",
-    "project_settings",
-    "conversations",
-    "conversation_members",
-    "messages"
+    "profiles","athletes","trainings","attendance","games","notices","competitions",
+    "player_game_stats","physical_assessments","training_plans","exercise_library",
+    "team_lineups","tactical_plays","sf_reminders","team_media","team_documents",
+    "game_score_events","conversations","conversation_members","messages"
   ]);
-
   const ADMIN_WRITE = new Set([
-    "athletes",
-    "profiles",
-    "project_settings",
-    "conversations",
-    "conversation_members",
-    "messages"
+    "athletes","trainings","attendance","games","notices","competitions",
+    "player_game_stats","physical_assessments","training_plans","exercise_library",
+    "team_lineups","tactical_plays","sf_reminders","team_media","team_documents","game_score_events"
   ]);
-
-  const AUTHENTICATED_WRITE = new Set([
-    "messages",
-    "conversations",
-    "conversation_members"
+  const MEMBER_READ = new Set([
+    "profiles","athletes","trainings","attendance","games","notices","competitions",
+    "player_game_stats","physical_assessments","exercise_library","training_plans",
+    "team_lineups","tactical_plays","sf_reminders","conversations","conversation_members","messages"
   ]);
-
-  function account() {
-    return global.SF_ACTIVE_ACCOUNT || { role: "student", userId: null };
+  const account = () => window.SF_AUTH_USER || null;
+  async function client() {
+    if (!window.SF_AUTH?.isConfigured?.()) throw new Error("Conecte o Supabase antes de acessar os dados.");
+    if (!account() || account().demo) throw new Error("Entre com uma conta autenticada para acessar dados online.");
+    return window.SF_AUTH.getClient();
   }
-
-  function client() {
-    if (!global.SF_SUPABASE_CLIENT) {
-      throw new Error("Cliente Supabase não inicializado.");
-    }
-    return global.SF_SUPABASE_CLIENT;
+  function assertTable(table) {
+    if (!TABLES.has(table)) throw new Error("Tabela não permitida nesta versão.");
   }
-
-  function ensureTable(table) {
-    if (!TABLES.has(table)) {
-      throw new Error(`Tabela não permitida: ${table}`);
-    }
-  }
-
-  async function selectAll(table, { orderBy = null, ascending = true, eq = null } = {}) {
-    ensureTable(table);
-    let query = client().from(table).select("*");
-    if (eq && typeof eq === "object") {
-      for (const [k, v] of Object.entries(eq)) {
-        query = query.eq(k, v);
-      }
-    }
-    if (orderBy) {
-      query = query.order(orderBy, { ascending });
-    }
-    const { data, error } = await query;
-    if (error) throw new Error(error.message || `Falha ao ler ${table}.`);
+  async function list(table, options = {}) {
+    assertTable(table);
+    if (!MEMBER_READ.has(table)) throw new Error("Acesso de leitura não disponível.");
+    const sb = await client();
+    let q = sb.from(table).select(options.select || "*");
+    if (options.filters) for (const [column, value] of Object.entries(options.filters)) q = q.eq(column, value);
+    if (options.order) q = q.order(options.order.column, { ascending: options.order.ascending !== false });
+    if (Number.isInteger(options.limit)) q = q.limit(Math.min(options.limit, 500));
+    const { data, error } = await q;
+    if (error) throw error;
     return data || [];
   }
-
   async function insert(table, rows) {
-    ensureTable(table);
-    if (!account()) throw new Error("Sessão inválida.");
-    if (!AUTHENTICATED_WRITE.has(table) && (account().role !== "admin" || !ADMIN_WRITE.has(table))) {
-      throw new Error("Somente o administrador pode cadastrar estes dados.");
+    assertTable(table);
+    if (!account() || account().role !== "admin" || !ADMIN_WRITE.has(table)) throw new Error("Somente o administrador pode cadastrar estes dados.");
+    const sb = await client();
+    const { data, error } = await sb.from(table).insert(rows).select();
+    if (error) throw error;
+    return data;
+  }
+  async function update(table, id, changes, idColumn = "id") {
+    assertTable(table);
+    if (table === "profiles") {
+      const forbidden = ["role","athlete_id","user_id","id"];
+      if (Object.keys(changes || {}).some(k => forbidden.includes(k))) throw new Error("Campos de permissão e vínculo não podem ser alterados pelo aplicativo.");
+      if (account()?.role !== "student" && account()?.role !== "admin") throw new Error("Sessão inválida.");
+      const sb = await client();
+      const { data, error } = await sb.from("profiles").update(changes).eq("user_id", id).select().single();
+      if (error) throw error;
+      return data;
     }
-    const payload = Array.isArray(rows) ? rows : [rows];
-    const { data, error } = await client().from(table).insert(payload).select();
-    if (error) throw new Error(error.message || `Falha ao inserir em ${table}.`);
+    if (account()?.role !== "admin" || !ADMIN_WRITE.has(table)) throw new Error("Somente o administrador pode editar estes dados.");
+    const sb = await client();
+    const { data, error } = await sb.from(table).update(changes).eq(idColumn, id).select().single();
+    if (error) throw error;
+    return data;
+  }
+  async function upsert(table, rows, onConflict) {
+    assertTable(table);
+    if (account()?.role !== "admin" || !ADMIN_WRITE.has(table)) throw new Error("Somente o administrador pode gravar estes dados.");
+    if (!onConflict) throw new Error("Informe a chave de conflito para evitar registros duplicados.");
+    const sb = await client();
+    const { data, error } = await sb.from(table).upsert(rows, { onConflict }).select();
+    if (error) throw error;
     return data || [];
   }
-
-  async function upsert(table, rows, onConflict = "id") {
-    ensureTable(table);
-    if (!account()) throw new Error("Sessão inválida.");
-    if (!AUTHENTICATED_WRITE.has(table) && (account().role !== "admin" || !ADMIN_WRITE.has(table))) {
-      throw new Error("Somente o administrador pode atualizar estes dados.");
-    }
-    const payload = Array.isArray(rows) ? rows : [rows];
-    const { data, error } = await client().from(table).upsert(payload, { onConflict }).select();
-    if (error) throw new Error(error.message || `Falha ao salvar em ${table}.`);
-    return data || [];
+  async function remove(table, id, idColumn = "id") {
+    assertTable(table);
+    if (account()?.role !== "admin" || !ADMIN_WRITE.has(table)) throw new Error("Somente o administrador pode excluir estes dados.");
+    const sb = await client();
+    const { error } = await sb.from(table).delete().eq(idColumn, id);
+    if (error) throw error;
+    return true;
   }
-
-  async function updateById(table, id, patch) {
-    ensureTable(table);
-    if (!account()) throw new Error("Sessão inválida.");
-    if (account().role !== "admin" || !ADMIN_WRITE.has(table)) {
-      throw new Error("Somente o administrador pode editar estes dados.");
-    }
-    const { data, error } = await client().from(table).update(patch).eq("id", id).select();
-    if (error) throw new Error(error.message || `Falha ao atualizar ${table}.`);
-    return data?.[0] || null;
+  async function removeWhere(table, filters) {
+    assertTable(table);
+    if (account()?.role !== "admin" || !ADMIN_WRITE.has(table)) throw new Error("Somente o administrador pode excluir estes dados.");
+    if (!filters || !Object.keys(filters).length) throw new Error("A exclusão exige pelo menos um filtro específico.");
+    const sb = await client();
+    let query = sb.from(table).delete();
+    for (const [column, value] of Object.entries(filters)) query = query.eq(column, value);
+    const { error } = await query;
+    if (error) throw error;
+    return true;
   }
-
-  function subscribe(table, callback, filter = null) {
-    ensureTable(table);
-    const channelName = `sf-rt-${table}-${filter ? filter.replace(/[^a-zA-Z0-9_-]/g, "_") : "all"}-${Date.now()}`;
-    const pgConfig = { event: "*", schema: "public", table };
-    if (filter) pgConfig.filter = filter;
-
-    const channel = client()
-      .channel(channelName)
-      .on("postgres_changes", pgConfig, (payload) => {
-        if (typeof callback === "function") callback(payload);
-      })
-      .subscribe();
-
-    return () => {
-      try {
-        client().removeChannel(channel);
-      } catch (_) {}
-    };
+  async function uploadPrivate(file, folder = "team") {
+    if (account()?.role !== "admin") throw new Error("Somente o administrador pode enviar arquivos.");
+    if (!(file instanceof File) || !file.size || file.size > 10 * 1024 * 1024) throw new Error("Arquivo inválido ou maior que 10 MB.");
+    const allowed = ["image/jpeg","image/png","image/webp","application/pdf","text/plain"];
+    if (!allowed.includes(file.type)) throw new Error("Formato de arquivo não permitido.");
+    const sb = await client();
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const path = `${folder}/${Date.now()}-${crypto.randomUUID()}-${safeName}`;
+    const { data, error } = await sb.storage.from("sf-team-media").upload(path, file, { contentType: file.type, upsert: false });
+    if (error) throw error;
+    return { path: data.path, fileName: file.name, mimeType: file.type, fileSize: file.size };
   }
-
-  global.SF_DATA = {
-    selectAll,
-    insert,
-    upsert,
-    updateById,
-    subscribe
-  };
-})(window);
+  async function downloadPrivate(path) {
+    const sb = await client();
+    const { data, error } = await sb.storage.from("sf-team-media").download(path);
+    if (error) throw error;
+    return data;
+  }
+  function subscribe(table, callback, filter) {
+    assertTable(table);
+    let channel;
+    return client().then(sb => {
+      channel = sb.channel(`sf-${table}-${crypto.randomUUID()}`)
+        .on("postgres_changes", { event: "*", schema: "public", table, ...(filter ? { filter } : {}) }, callback)
+        .subscribe();
+      return () => { if (channel) sb.removeChannel(channel); };
+    });
+  }
+  window.SF_DATA = Object.freeze({ list, insert, upsert, update, remove, removeWhere, uploadPrivate, downloadPrivate, subscribe });
+})();

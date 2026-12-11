@@ -1,692 +1,644 @@
-// Santa Força 2.2.5 — Aplicação Cloud, Ficha Completa, Limite, Chat Realtime e Pendências
-(function (global) {
+/* Santa Força — integração dos fluxos principais com o Supabase.
+ * A origem remota é obrigatória para registros compartilhados. O cache local legado
+ * nunca é promovido automaticamente para a nuvem e nunca substitui uma consulta que falhou.
+ */
+(() => {
   "use strict";
 
-  const GENERAL_CONVERSATION_ID = "00000000-0000-0000-0000-000000000001";
-
-  const appState = {
-    role: "student",
-    userId: null,
-    athletes: [],
-    profiles: [],
-    conversations: [],
-    messages: [],
-    activeConversationId: GENERAL_CONVERSATION_ID,
-    projectSettings: {
-      id: "default",
-      project_name: "Santa Força",
-      project_description: "Projeto esportivo social · Esporte, oportunidade e transformação.",
-      max_athletes: null
-    }
-  };
-
-  let unsubscribers = [];
-
-  function isAdmin() {
-    return appState.role === "admin";
-  }
-
-  function state() {
-    return appState;
-  }
-
-  function showToast(msg, type = "info") {
-    const el = document.getElementById("sfToast");
-    if (!el) return;
-    el.textContent = msg;
-    el.dataset.type = type;
-    el.hidden = false;
-    clearTimeout(el._timer);
-    el._timer = setTimeout(() => {
-      el.hidden = true;
-    }, 3800);
-  }
-
-  function normalizeAthlete(row) {
-    return {
-      id: row.id,
-      name: row.name || "",
-      birthDate: row.birth_date || "",
-      contact: row.contact || "",
-      category: row.category || "A definir",
-      notes: row.notes || "",
-      heightCm: row.height_cm != null ? Number(row.height_cm) : null,
-      position: row.position || "",
-      jerseyNumber: row.jersey_number != null ? Number(row.jersey_number) : null,
-      gamesPlayed: Number(row.games_played ?? 0),
-      pointsTotal: Number(row.points_total ?? 0),
-      assistsTotal: Number(row.assists_total ?? 0),
-      reboundsTotal: Number(row.rebounds_total ?? 0)
-    };
-  }
-
-  function computeAgeFromDate(birthDateStr) {
-    if (!birthDateStr) return null;
-    const parts = String(birthDateStr).split("-");
-    if (parts.length !== 3) return null;
-    const bDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-    const now = new Date();
-    let age = now.getFullYear() - bDate.getFullYear();
-    const m = now.getMonth() - bDate.getMonth();
-    if (m < 0 || (m === 0 && now.getDate() < bDate.getDate())) age--;
-    return age >= 0 ? age : null;
-  }
-
-  function applyRoleVisibility() {
-    const admin = isAdmin();
-    document.querySelectorAll("[data-admin-only]").forEach((el) => {
-      el.hidden = !admin;
-    });
-    const roleBadge = document.getElementById("userRoleBadge");
-    if (roleBadge) {
-      roleBadge.textContent = admin ? "Administrador" : "Atleta";
-    }
-  }
-
-  function applyProjectSettingsUI() {
-    const ps = appState.projectSettings || {};
-    const nameVal = ps.project_name || "Santa Força";
-    const descVal = ps.project_description || "Projeto esportivo social · Esporte, oportunidade e transformação.";
-
-    const headerTitle = document.getElementById("headerProjectName");
-    const headerDesc = document.getElementById("headerProjectDesc");
-    if (headerTitle) headerTitle.textContent = nameVal;
-    if (headerDesc) headerDesc.textContent = descVal;
-
-    const nameInput = document.getElementById("projectName");
-    const descInput = document.getElementById("projectDescription");
-    const capSelect = document.getElementById("projectCapacity");
-    const customWrap = document.getElementById("projectCustomCapacityWrap");
-    const customInput = document.getElementById("projectCustomCapacity");
-
-    if (nameInput) nameInput.value = nameVal;
-    if (descInput) descInput.value = descVal;
-
-    if (capSelect) {
-      const maxVal = ps.max_athletes;
-      if (maxVal === null || maxVal === undefined) {
-        capSelect.value = "unlimited";
-        if (customWrap) customWrap.hidden = true;
-        if (customInput) customInput.value = "";
-      } else if (["30", "40", "50"].includes(String(maxVal))) {
-        capSelect.value = String(maxVal);
-        if (customWrap) customWrap.hidden = true;
-      } else {
-        capSelect.value = "custom";
-        if (customWrap) customWrap.hidden = false;
-        if (customInput) customInput.value = String(maxVal);
-      }
-    }
-
-    const counter = document.getElementById("rosterCounter");
-    if (counter) {
-      const total = appState.athletes.length;
-      const limitLabel = ps.max_athletes == null ? "Sem limite" : `${ps.max_athletes}`;
-      counter.textContent = `Atletas: ${total} / ${limitLabel}`;
-    }
-  }
-
-  function renderAthletes() {
-    const listEl = document.getElementById("athletesList");
-    if (!listEl) return;
-    listEl.innerHTML = "";
-
-    const admin = isAdmin();
-    appState.athletes.forEach((ath) => {
-      const card = document.createElement("article");
-      card.className = "athlete-card";
-      const age = computeAgeFromDate(ath.birthDate);
-      const ageText = age != null ? `${age} anos` : "Idade pendente";
-      const heightText = ath.heightCm != null ? `${ath.heightCm} cm` : "Altura pendente";
-      const posText = ath.position || "Posição a definir";
-      const jerseyText = ath.jerseyNumber != null ? `#${ath.jerseyNumber}` : "";
-
-      card.innerHTML = `
-        <div class="athlete-card-top">
-          <div>
-            <h4>${escapeHtml(ath.name)} ${jerseyText ? `<span class="jersey-tag">${escapeHtml(jerseyText)}</span>` : ""}</h4>
-            <p class="athlete-meta">${escapeHtml(ath.category)} · ${escapeHtml(posText)} · ${escapeHtml(ageText)} · ${escapeHtml(heightText)}</p>
-            <p class="athlete-contact">Contato: ${escapeHtml(ath.contact || "Não informado")}</p>
-            <p class="athlete-stats">J: ${ath.gamesPlayed} | PTS: ${ath.pointsTotal} | AST: ${ath.assistsTotal} | REB: ${ath.reboundsTotal}</p>
-          </div>
-          ${admin ? `<button type="button" class="secondary-btn edit-athlete-btn" data-athlete-id="${escapeHtml(ath.id)}">Editar ficha</button>` : ""}
-        </div>
-      `;
-
-      const editBtn = card.querySelector(".edit-athlete-btn");
-      if (editBtn) {
-        editBtn.addEventListener("click", () => openAthleteDialog(ath.id));
-      }
-
-      listEl.appendChild(card);
-    });
-  }
-
-  function getAthletePendencies(ath) {
-    const missing = [];
-    if (!ath.birthDate) missing.push("Sem data de nascimento");
-    if (!ath.contact || !String(ath.contact).trim()) missing.push("Sem número de contato");
-    if (ath.heightCm == null || Number.isNaN(ath.heightCm)) missing.push("Sem altura");
-    if (!ath.category || ath.category === "A definir" || !ath.position || !String(ath.position).trim()) {
-      missing.push("Dados esportivos incompletos");
-    }
-    return missing;
-  }
-
-  function renderPendingRosterPanel() {
-    const stack = document.querySelector("#settingsSection .settings-stack");
-    if (!stack) return;
-
-    let panel = document.getElementById("setting-pending-roster");
-    if (!isAdmin()) {
-      if (panel) panel.hidden = true;
-      return;
-    }
-
-    if (!panel) {
-      panel = document.createElement("div");
-      panel.id = "setting-pending-roster";
-      panel.className = "settings-box pending-roster-box";
-      stack.appendChild(panel);
-    }
-    panel.hidden = false;
-
-    const pendingItems = appState.athletes
-      .map((ath) => ({ athlete: ath, issues: getAthletePendencies(ath) }))
-      .filter((item) => item.issues.length > 0);
-
-    const badgesHtml = pendingItems.length === 0
-      ? `<p class="pending-ok">Todas as fichas do elenco estão completas.</p>`
-      : `<ul class="pending-list">${pendingItems.map(({ athlete, issues }) => `
-          <li class="pending-item">
-            <div>
-              <strong>${escapeHtml(athlete.name)}</strong>
-              <div class="pending-tags">
-                ${issues.map((iss, idx) => `<span class="pending-badge ${idx === 0 ? "badge-red" : "badge-gold"}">${escapeHtml(iss)}</span>`).join("")}
-              </div>
-            </div>
-            <button type="button" class="secondary-btn pending-complete-btn" data-pending-id="${escapeHtml(athlete.id)}">Completar ficha</button>
-          </li>
-        `).join("")}</ul>`;
-
-    panel.innerHTML = `
-      <div class="pending-header">
-        <h3>Central de Pendências do Elenco</h3>
-        <span class="badge ${pendingItems.length > 0 ? "badge-red" : "badge-gold"}">${pendingItems.length} ${pendingItems.length === 1 ? "ficha pendente" : "fichas pendentes"}</span>
-      </div>
-      ${badgesHtml}
-    `;
-
-    panel.querySelectorAll(".pending-complete-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const id = btn.getAttribute("data-pending-id");
-        if (id) openAthleteDialog(id);
-      });
-    });
-  }
-
-  function openAthleteDialog(athleteId = null) {
-    const dlg = document.getElementById("athleteDialog");
-    if (!dlg) return;
-
-    const ath = athleteId ? appState.athletes.find((a) => String(a.id) === String(athleteId)) : null;
-
-    document.getElementById("athleteDialogTitle").textContent = ath ? `Editar Ficha · ${ath.name}` : "Novo Atleta";
-    document.getElementById("athleteId").value = ath ? ath.id : "";
-    document.getElementById("athleteName").value = ath ? ath.name : "";
-    document.getElementById("athleteAge").value = ath ? ath.birthDate : "";
-    document.getElementById("athleteHeight").value = ath && ath.heightCm != null ? ath.heightCm : "";
-    document.getElementById("athleteCategory").value = ath && ath.category ? ath.category : "A definir";
-    document.getElementById("athletePosition").value = ath && ath.position ? ath.position : "";
-    document.getElementById("athleteJersey").value = ath && ath.jerseyNumber != null ? ath.jerseyNumber : "";
-    document.getElementById("athleteContact").value = ath ? ath.contact : "";
-    document.getElementById("athleteGamesPlayed").value = ath ? ath.gamesPlayed : 0;
-    document.getElementById("athletePointsTotal").value = ath ? ath.pointsTotal : 0;
-    document.getElementById("athleteAssistsTotal").value = ath ? ath.assistsTotal : 0;
-    document.getElementById("athleteReboundsTotal").value = ath ? ath.reboundsTotal : 0;
-    document.getElementById("athleteNotes").value = ath ? ath.notes : "";
-
-    const age = computeAgeFromDate(ath ? ath.birthDate : "");
-    document.getElementById("athleteCalculatedAge").value = age != null ? `${age} anos` : "";
-
-    if (typeof dlg.showModal === "function") {
-      dlg.showModal();
-    } else {
-      dlg.setAttribute("open", "");
-    }
-  }
-
-  function closeAthleteDialog() {
-    const dlg = document.getElementById("athleteDialog");
-    if (!dlg) return;
-    if (typeof dlg.close === "function") {
-      dlg.close();
-    } else {
-      dlg.removeAttribute("open");
-    }
-  }
-
-  async function handleAthleteFormSubmit(e) {
-    e.preventDefault();
-    if (!isAdmin()) {
-      showToast("Apenas administradores podem salvar fichas.", "error");
-      return;
-    }
-
-    const idVal = document.getElementById("athleteId").value.trim();
-    const nameVal = document.getElementById("athleteName").value.trim();
-    const birthDateVal = document.getElementById("athleteAge").value || null;
-    const heightRaw = document.getElementById("athleteHeight").value;
-    const heightVal = heightRaw !== "" ? Number(heightRaw) : null;
-    const categoryVal = document.getElementById("athleteCategory").value || "A definir";
-    const positionVal = document.getElementById("athletePosition").value || "";
-    const jerseyRaw = document.getElementById("athleteJersey").value;
-    const jerseyVal = jerseyRaw !== "" ? Number(jerseyRaw) : null;
-    const contactVal = document.getElementById("athleteContact").value.trim() || null;
-    const gamesVal = Number(document.getElementById("athleteGamesPlayed").value || 0);
-    const pointsVal = Number(document.getElementById("athletePointsTotal").value || 0);
-    const assistsVal = Number(document.getElementById("athleteAssistsTotal").value || 0);
-    const reboundsVal = Number(document.getElementById("athleteReboundsTotal").value || 0);
-    const notesVal = document.getElementById("athleteNotes").value.trim();
-
-    if (!nameVal) {
-      showToast("Informe o nome do atleta.", "error");
-      return;
-    }
-
-    const payload = {
-      name: nameVal,
-      birth_date: birthDateVal,
-      height_cm: heightVal,
-      category: categoryVal,
-      position: positionVal,
-      jersey_number: jerseyVal,
-      contact: contactVal,
-      games_played: gamesVal,
-      points_total: pointsVal,
-      assists_total: assistsVal,
-      rebounds_total: reboundsVal,
-      notes: notesVal
-    };
-
-    try {
-      if (idVal) {
-        await global.SF_DATA.updateById("athletes", idVal, payload);
-      } else {
-        await global.SF_DATA.insert("athletes", payload);
-      }
-      await refreshAthletesOnly();
-      closeAthleteDialog();
-      showToast("Ficha do atleta salva com sucesso.", "success");
-    } catch (err) {
-      showToast(err.message || "Erro ao salvar ficha.", "error");
-    }
-  }
-
-  async function handleSaveProjectSettings(e) {
-    e.preventDefault();
-    if (!isAdmin()) {
-      showToast("Apenas administradores podem alterar as configurações.", "error");
-      return;
-    }
-
-    const projectName = document.getElementById("projectName").value.trim() || "Santa Força";
-    const projectDescription = document.getElementById("projectDescription").value.trim();
-    const capSelect = document.getElementById("projectCapacity");
-    const customInput = document.getElementById("projectCustomCapacity");
-
-    let maxAthletes = null;
-    if (capSelect) {
-      if (capSelect.value === "unlimited") {
-        maxAthletes = null;
-      } else if (capSelect.value === "custom") {
-        const parsed = Number(customInput?.value);
-        if (!Number.isFinite(parsed) || parsed < 1) {
-          showToast("Informe um número válido de vagas (mínimo 1).", "error");
-          return;
-        }
-        maxAthletes = Math.floor(parsed);
-      } else {
-        maxAthletes = Number(capSelect.value);
-      }
-    }
-
-    const authUserId = global.SF_AUTH_USER?.id || appState.userId || null;
-    const row = {
-      id: "default",
-      project_name: projectName,
-      project_description: projectDescription,
-      max_athletes: maxAthletes,
-      updated_at: new Date().toISOString(),
-      updated_by: authUserId
-    };
-
-    try {
-      const savedRows = await global.SF_DATA.upsert("project_settings", row, "id");
-      const confirmed = Array.isArray(savedRows) && savedRows[0] ? savedRows[0] : row;
-      appState.projectSettings = confirmed;
-      applyProjectSettingsUI();
-      showToast("Configurações salvas e confirmadas no Supabase.", "success");
-    } catch (err) {
-      showToast(err.message || "Falha ao salvar configurações.", "error");
-    }
-  }
-
-  function resolveSenderInfo(senderId) {
-    const prof = appState.profiles.find((p) => p.user_id === senderId);
-    if (!prof) {
-      return { name: "Membro da equipe", roleLabel: "Atleta" };
-    }
-    const name = prof.display_name || prof.full_name || prof.nickname || "Membro";
-    const roleLabel = prof.role === "admin" ? "ADM" : "Atleta";
-    return { name, roleLabel };
-  }
-
-  function renderConversationsSelect() {
-    const sel = document.getElementById("chatConversationSelect");
-    if (!sel) return;
-
-    const options = [{ id: GENERAL_CONVERSATION_ID, title: "Grupo Geral · Santa Força" }];
-    for (const conv of appState.conversations) {
-      if (conv.id !== GENERAL_CONVERSATION_ID) {
-        options.push({ id: conv.id, title: conv.title || "Conversa direta" });
-      }
-    }
-
-    sel.innerHTML = options
-      .map((o) => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.title)}</option>`)
-      .join("");
-    sel.value = appState.activeConversationId || GENERAL_CONVERSATION_ID;
-  }
-
-  function renderChatMessages() {
-    const box = document.getElementById("chatMessages");
-    if (!box) return;
-
-    const convId = appState.activeConversationId || GENERAL_CONVERSATION_ID;
-    const msgs = appState.messages.filter((m) => m.conversation_id === convId);
-
-    if (msgs.length === 0) {
-      box.innerHTML = `<p class="chat-empty">Nenhuma mensagem ainda neste canal. Envie a primeira mensagem!</p>`;
-      return;
-    }
-
-    box.innerHTML = msgs
-      .map((m) => {
-        const sender = resolveSenderInfo(m.sender_id);
-        const isMine = m.sender_id === appState.userId;
-        const timeStr = m.created_at
-          ? new Date(m.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
-          : "";
-        return `
-          <div class="chat-msg ${isMine ? "chat-msg-mine" : ""}">
-            <div class="chat-msg-meta">
-              <strong>${escapeHtml(sender.name)}</strong>
-              <span class="role-pill">${escapeHtml(sender.roleLabel)}</span>
-              <time>${escapeHtml(timeStr)}</time>
-            </div>
-            <p class="chat-msg-body">${escapeHtml(m.body || "")}</p>
-          </div>
-        `;
-      })
-      .join("");
-
-    box.scrollTop = box.scrollHeight;
-  }
-
-  async function handleChatSubmit(e) {
-    e.preventDefault();
-    const input = document.getElementById("chatInput");
-    if (!input) return;
-    const body = input.value.trim();
-    if (!body) return;
-
-    const convId = appState.activeConversationId || GENERAL_CONVERSATION_ID;
-    const senderId = global.SF_AUTH_USER?.id || appState.userId;
-    if (!senderId) {
-      showToast("Sessão não identificada para enviar mensagem.", "error");
-      return;
-    }
-
-    try {
-      await global.SF_DATA.insert("messages", {
-        conversation_id: convId,
-        sender_id: senderId,
-        body
-      });
-      input.value = "";
-    } catch (err) {
-      showToast(err.message || "Não foi possível enviar a mensagem.", "error");
-    }
-  }
-
-  async function refreshAthletesOnly() {
-    const rows = await global.SF_DATA.selectAll("athletes", { orderBy: "name", ascending: true });
-    appState.athletes = rows.map(normalizeAthlete);
-    renderAthletes();
-    renderPendingRosterPanel();
-    applyProjectSettingsUI();
-  }
-
-  function setupRealtimeSubscriptions() {
-    unsubscribers.forEach((fn) => {
-      try { fn(); } catch (_) {}
-    });
-    unsubscribers = [];
-
-    unsubscribers.push(
-      global.SF_DATA.subscribe("messages", async (payload) => {
-        if (payload.eventType === "INSERT" && payload.new) {
-          const exists = appState.messages.some((m) => m.id === payload.new.id);
-          if (!exists) {
-            appState.messages.push(payload.new);
-            appState.messages.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
-            renderChatMessages();
-          }
-        } else {
-          appState.messages = await global.SF_DATA.selectAll("messages", { orderBy: "created_at", ascending: true });
-          renderChatMessages();
-        }
-      })
-    );
-
-    unsubscribers.push(
-      global.SF_DATA.subscribe("athletes", async () => {
-        await refreshAthletesOnly();
-      })
-    );
-
-    unsubscribers.push(
-      global.SF_DATA.subscribe("project_settings", async () => {
-        const rows = await global.SF_DATA.selectAll("project_settings", { eq: { id: "default" } });
-        if (rows[0]) {
-          appState.projectSettings = rows[0];
-          applyProjectSettingsUI();
-        }
-      })
-    );
-  }
-
-  async function loadCloudState(sessionUser) {
-    appState.userId = sessionUser?.id || null;
-    global.SF_AUTH_USER = sessionUser || null;
-
-    const profiles = await global.SF_DATA.selectAll("profiles");
-    appState.profiles = profiles;
-    const myProfile = profiles.find((p) => p.user_id === appState.userId);
-    appState.role = myProfile?.role === "admin" ? "admin" : "student";
-    global.SF_ACTIVE_ACCOUNT = { role: appState.role, userId: appState.userId };
-
-    const [settingsRows, athletesRows, convRows, msgRows] = await Promise.all([
-      global.SF_DATA.selectAll("project_settings", { eq: { id: "default" } }),
-      global.SF_DATA.selectAll("athletes", { orderBy: "name", ascending: true }),
-      global.SF_DATA.selectAll("conversations"),
-      global.SF_DATA.selectAll("messages", { orderBy: "created_at", ascending: true })
-    ]);
-
-    if (settingsRows[0]) {
-      appState.projectSettings = settingsRows[0];
-    }
-    appState.athletes = athletesRows.map(normalizeAthlete);
-    appState.conversations = convRows;
-    appState.messages = msgRows;
-
-    applyRoleVisibility();
-    applyProjectSettingsUI();
-    renderAthletes();
-    renderPendingRosterPanel();
-    renderConversationsSelect();
-    renderChatMessages();
-    setupRealtimeSubscriptions();
-  }
-
-  function escapeHtml(str) {
-    return String(str ?? "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
-  }
-
-  function switchTab(tabName) {
-    const athletesList = document.getElementById("athletesList");
-    const chatSection = document.getElementById("chatSection");
-    const settingsSection = document.getElementById("settingsSection");
-
-    document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
-
-    if (tabName === "chat") {
-      if (athletesList) athletesList.hidden = true;
-      if (settingsSection) settingsSection.hidden = true;
-      if (chatSection) chatSection.hidden = false;
-      document.getElementById("navChat")?.classList.add("active");
-      renderChatMessages();
-    } else if (tabName === "settings") {
-      if (!isAdmin()) {
-        switchTab("athletes");
-        return;
-      }
-      if (athletesList) athletesList.hidden = true;
-      if (chatSection) chatSection.hidden = true;
-      if (settingsSection) settingsSection.hidden = false;
-      document.getElementById("navSettings")?.classList.add("active");
-      renderPendingRosterPanel();
-    } else {
-      if (chatSection) chatSection.hidden = true;
-      if (settingsSection) settingsSection.hidden = true;
-      if (athletesList) athletesList.hidden = false;
-      document.getElementById("navAthletes")?.classList.add("active");
-    }
-  }
-
-  function bindEvents() {
-    const loginForm = document.getElementById("loginForm");
-    const registerForm = document.getElementById("createAccountForm");
-    const logoutBtn = document.getElementById("logoutBtn");
-    const openNewBtn = document.getElementById("openNewAthleteBtn");
-    const closeDlgBtn = document.getElementById("closeAthleteDialog");
-    const cancelDlgBtn = document.getElementById("cancelAthleteBtn");
-    const athleteForm = document.getElementById("athleteForm");
-    const projectForm = document.getElementById("setting-project");
-    const chatForm = document.getElementById("chatForm");
-    const convSelect = document.getElementById("chatConversationSelect");
-
-    loginForm?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      try {
-        const email = document.getElementById("loginEmail").value;
-        const password = document.getElementById("loginPassword").value;
-        const data = await global.SF_AUTH.signInWithEmail(email, password);
-        await enterAuthenticatedApp(data.user);
-      } catch (err) {
-        showToast(err.message || "Falha ao entrar.", "error");
-      }
-    });
-
-    registerForm?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      try {
-        const fullName = document.getElementById("registerFullName").value;
-        const nickname = document.getElementById("registerNickname").value;
-        const birthDate = document.getElementById("registerBirthDate").value;
-        const contact = document.getElementById("registerContact").value;
-        const email = document.getElementById("registerEmail").value;
-        const password = document.getElementById("registerPassword").value;
-
-        const res = await global.SF_AUTH.signUpAthlete({
-          email,
-          password,
-          fullName,
-          nickname,
-          birthDate,
-          contact
-        });
-        showToast(res.message || "Conta criada com sucesso.", "success");
-        registerForm.reset();
-        registerForm.hidden = true;
-        document.getElementById("loginForm").hidden = false;
-      } catch (err) {
-        showToast(err.message || "Erro ao criar conta.", "error");
-      }
-    });
-
-    logoutBtn?.addEventListener("click", async () => {
-      await global.SF_AUTH.signOut();
-      unsubscribers.forEach((fn) => {
-        try { fn(); } catch (_) {}
-      });
-      unsubscribers = [];
-      document.getElementById("dashboardSection").hidden = true;
-      document.getElementById("bottomNav").hidden = true;
-      document.getElementById("authSection").hidden = false;
-    });
-
-    openNewBtn?.addEventListener("click", () => openAthleteDialog(null));
-    closeDlgBtn?.addEventListener("click", closeAthleteDialog);
-    cancelDlgBtn?.addEventListener("click", closeAthleteDialog);
-    athleteForm?.addEventListener("submit", handleAthleteFormSubmit);
-    projectForm?.addEventListener("submit", handleSaveProjectSettings);
-    chatForm?.addEventListener("submit", handleChatSubmit);
-
-    convSelect?.addEventListener("change", () => {
-      appState.activeConversationId = convSelect.value || GENERAL_CONVERSATION_ID;
-      renderChatMessages();
-    });
-
-    document.getElementById("navAthletes")?.addEventListener("click", () => switchTab("athletes"));
-    document.getElementById("navChat")?.addEventListener("click", () => switchTab("chat"));
-    document.getElementById("navSettings")?.addEventListener("click", () => switchTab("settings"));
-  }
-
-  async function enterAuthenticatedApp(user) {
-    document.getElementById("authSection").hidden = true;
-    document.getElementById("dashboardSection").hidden = false;
-    document.getElementById("bottomNav").hidden = false;
-    await loadCloudState(user);
-    switchTab("athletes");
-  }
-
-  document.addEventListener("DOMContentLoaded", async () => {
-    bindEvents();
-    try {
-      const client = await global.SF_AUTH.getClient();
-      global.SF_SUPABASE_CLIENT = client;
-      const session = await global.SF_AUTH.getSession();
-      if (session?.user) {
-        await enterAuthenticatedApp(session.user);
-      }
-    } catch (err) {
-      console.warn("Inicialização pendente:", err.message);
+  const DB_KEY = "santa-forca-demo-v1";
+  const $ = (id) => document.getElementById(id);
+  const state = () => window.SF_APP_DATA || null;
+  const isAdmin = () => window.SF_AUTH_USER?.role === "admin";
+  const isStudent = () => window.SF_AUTH_USER?.role === "student";
+  let busy = false;
+  const MODULE_NAMES = ["athletes", "trainings", "attendance", "games", "notices"];
+  window.SF_MODULE_STATUS = window.SF_MODULE_STATUS || {};
+  MODULE_NAMES.forEach((name) => {
+    if (!window.SF_MODULE_STATUS[name]) {
+      window.SF_MODULE_STATUS[name] = { status: "loading", error: null };
     }
   });
 
-  global.SF_CLOUD_APP = {
-    state,
-    isAdmin,
-    loadCloudState,
-    openAthleteDialog,
-    closeAthleteDialog,
-    renderPendingRosterPanel
-  };
-})(window);
+  function setModuleStatus(name, status, error = null) {
+    if (!MODULE_NAMES.includes(name)) return;
+    window.SF_MODULE_STATUS[name] = {
+      status,
+      error: status === "error" ? String(error || "Erro desconhecido") : null
+    };
+    window.dispatchEvent(new CustomEvent("sf:module-status", {
+      detail: { module: name, ...window.SF_MODULE_STATUS[name] }
+    }));
+  }
+
+  function renderGamesContainerState() {
+    const box = $("gameList") || $("gamesList");
+    if (!box) return;
+    const st = window.SF_MODULE_STATUS.games;
+    if (st.status === "loading") {
+      box.innerHTML = `<div class="sf-module-state">Carregando jogos...</div>`;
+    } else if (st.status === "error") {
+      box.innerHTML = `<div class="sf-module-state sf-module-state--error">Erro ao carregar jogos: ${st.error}</div>`;
+    }
+  }
+
+  function renderNoticesContainerState() {
+    const box = $("noticeList") || $("noticesList");
+    if (!box) return;
+    const st = window.SF_MODULE_STATUS.notices;
+    if (st.status === "loading") {
+      box.innerHTML = `<div class="sf-module-state">Carregando comunicados...</div>`;
+    } else if (st.status === "error") {
+      box.innerHTML = `<div class="sf-module-state sf-module-state--error">Erro ao carregar comunicados: ${st.error}</div>`;
+    }
+  }
+
+  let cloudNotices = [];
+  let cloudGames = [];
+  let cloudAttendanceRows = [];
+  let noticeUnsubscribe = null;
+  let noticeSubscriptionPromise = null;
+  let noticeSubscriptionGeneration = 0;
+
+  // Mantém os comunicados sincronizados entre aparelhos usando Supabase Realtime.
+  // A tabela notices continua sendo a fonte oficial; localStorage não é usado aqui.
+  async function refreshCloudNotices() {
+    const rows = await listRemote("notices", {
+      order: { column: "published_at", ascending: false },
+      limit: 100
+    });
+    const appState = state();
+    if (!appState || !window.SF_AUTH_USER || window.SF_AUTH_USER.demo) return;
+    cloudNotices = rows.map(mapNotice);
+    appState.notices = cloudNotices;
+    window.SF_CLOUD_NOTICES = cloudNotices;
+    setModuleStatus("notices", "ready", null);
+    if (window.sfEnhancements?.setCloudData) {
+      window.sfEnhancements.setCloudData({
+        trainings: [...(appState.trainings || []), ...(appState.archivedTrainings || [])],
+        games: cloudGames,
+        notices: cloudNotices,
+        notifications: cloudNotices.map(n => ({ title: n.title, body: n.body, date: n.date }))
+      });
+    }
+    if (typeof window.SF_APP_REFRESH === "function") window.SF_APP_REFRESH();
+    if (window.sfUIv2?.refresh) window.sfUIv2.refresh();
+    renderNoticesContainerState();
+    window.dispatchEvent(new CustomEvent("sf:notices-updated", { detail: { count: cloudNotices.length } }));
+  }
+
+  function stopNoticeRealtime() {
+    noticeSubscriptionGeneration += 1;
+    const stop = noticeUnsubscribe;
+    noticeUnsubscribe = null;
+    noticeSubscriptionPromise = null;
+    if (typeof stop === "function") {
+      try { stop(); } catch (error) { console.warn("Falha ao encerrar canal de avisos", error); }
+    }
+  }
+
+  async function startNoticeRealtime() {
+    if (!window.SF_CLOUD_READY || !window.SF_DATA?.subscribe || noticeUnsubscribe || noticeSubscriptionPromise) return;
+    const generation = ++noticeSubscriptionGeneration;
+    noticeSubscriptionPromise = window.SF_DATA.subscribe("notices", () => {
+      refreshCloudNotices().catch(error => {
+        console.error("Santa Força: falha ao atualizar avisos em tempo real", error);
+        setModuleStatus("notices", "error", error?.message || String(error));
+        renderNoticesContainerState();
+      });
+    });
+    try {
+      const stop = await noticeSubscriptionPromise;
+      if (generation !== noticeSubscriptionGeneration || !window.SF_AUTH_USER) {
+        if (typeof stop === "function") stop();
+      } else {
+        noticeUnsubscribe = stop;
+      }
+    } catch (error) {
+      console.error("Santa Força: não foi possível iniciar o Realtime dos avisos", error);
+      banner(failMessage(error, "Não foi possível ativar a atualização automática dos comunicados."), "error");
+    } finally {
+      if (generation === noticeSubscriptionGeneration) noticeSubscriptionPromise = null;
+    }
+  }
+
+  function banner(message, kind = "info") {
+    const el = $("cloudStateBanner");
+    if (!el) return;
+    el.hidden = false;
+    el.dataset.kind = kind;
+    el.textContent = message;
+  }
+
+  function failMessage(error, fallback) {
+    const msg = String(error?.message || "").trim();
+    return msg ? `${fallback} ${msg}` : fallback;
+  }
+
+  function ageFromBirthDate(value) {
+    if (!value) return "";
+    const date = new Date(`${value}T12:00:00`);
+    if (Number.isNaN(date.getTime())) return "";
+    const now = new Date();
+    let age = now.getFullYear() - date.getFullYear();
+    const beforeBirthday = now.getMonth() < date.getMonth() ||
+      (now.getMonth() === date.getMonth() && now.getDate() < date.getDate());
+    if (beforeBirthday) age -= 1;
+    return age >= 0 && age <= 110 ? String(age) : "";
+  }
+
+  function mapAthlete(row) {
+    return {
+      id: row.id,
+      name: row.name || "",
+      age: ageFromBirthDate(row.birth_date),
+      birthDate: row.birth_date || "",
+      category: row.category || "A definir",
+      contact: row.contact || "",
+      notes: row.notes || "",
+      createdAt: row.created_at || ""
+    };
+  }
+
+  function mapTraining(row) {
+    return {
+      id: row.id,
+      name: row.title || "Treinamento",
+      date: row.training_date || "",
+      time: row.training_time ? String(row.training_time).slice(0, 5) : "",
+      place: row.place || "",
+      focus: row.focus || "",
+      archivedAt: row.archived_at || null,
+      createdAt: row.created_at || ""
+    };
+  }
+
+  function mapGame(row, includeRoster = true) {
+    const roster = includeRoster ? (Array.isArray(row.roster) ? row.roster.join(", ") : (row.roster || "")) : "";
+    return {
+      id: row.id,
+      opponent: row.opponent || "Adversário",
+      date: row.game_date || "",
+      time: row.game_time ? String(row.game_time).slice(0, 5) : "",
+      place: row.place || "",
+      us: row.home_score ?? null,
+      them: row.away_score ?? null,
+      roster
+    };
+  }
+
+  function mapNotice(row) {
+    const date = row.published_at ? new Date(row.published_at).toLocaleDateString("pt-BR") : "";
+    return { id: row.id, title: row.title || "Comunicado", body: row.body || "", date, publishedAt: row.published_at || "" };
+  }
+
+  function convertAttendance(rows) {
+    const grouped = {};
+    for (const row of rows) {
+      if (!grouped[row.training_id]) grouped[row.training_id] = {};
+      grouped[row.training_id][row.athlete_id] = row.status === "present" ? "presente" : "ausente";
+    }
+    return grouped;
+  }
+
+  async function listRemote(table, options = {}) {
+    if (!window.SF_DATA) throw new Error("A camada de dados Supabase não foi carregada.");
+    return window.SF_DATA.list(table, options);
+  }
+
+  async function loadCloudState() {
+    const appState = state();
+    const account = window.SF_AUTH_USER;
+    if (!appState || !account || account.demo) return;
+    if (busy) return;
+    busy = true;
+    window.SF_CLOUD_READY = false;
+    // Limpa o estado legado em memória assim que uma conta real entra. Isso evita
+    // exibir por alguns instantes dados locais de outra conta enquanto a nuvem carrega.
+    appState.athletes = [];
+    appState.trainings = [];
+    appState.archivedAthletes = [];
+    appState.archivedTrainings = [];
+    appState.attendance = {};
+    appState.attendanceRows = [];
+    appState.games = [];
+    appState.notices = [];
+    cloudAttendanceRows = [];
+    cloudGames = [];
+    cloudNotices = [];
+    window.SF_CLOUD_NOTICES = [];
+    if (window.sfEnhancements?.setCloudData) window.sfEnhancements.setCloudData({ trainings: [], games: [], notices: [], notifications: [] });
+    if (typeof window.SF_APP_REFRESH === "function") window.SF_APP_REFRESH();
+    if (window.sfUIv2?.refresh) window.sfUIv2.refresh();
+    banner("Conectando ao Supabase e carregando os dados compartilhados…", "info");
+
+    try {
+      const student = account.role === "student";
+      // Conta de atleta não depende de aprovação nem de vínculo administrativo.
+      // Sem athlete_id, libera os módulos compartilhados, mas não consulta fichas/frequências de terceiros.
+      const athleteQuery = student
+        ? (account.athleteId
+          ? listRemote("athletes", { select: "id,name,birth_date,category,created_at", filters: { id: account.athleteId } })
+          : Promise.resolve([]))
+        : listRemote("athletes", { order: { column: "name", ascending: true } });
+      const attendanceQuery = student
+        ? (account.athleteId
+          ? listRemote("attendance", { filters: { athlete_id: account.athleteId }, order: { column: "marked_at", ascending: false } })
+          : Promise.resolve([]))
+        : listRemote("attendance", { order: { column: "marked_at", ascending: false } });
+
+      MODULE_NAMES.forEach((m) => setModuleStatus(m, "loading", null));
+      renderGamesContainerState();
+      renderNoticesContainerState();
+
+      const [athleteRes, trainingRes, attendanceRes, gameRes, noticeRes] = await Promise.allSettled([
+        athleteQuery,
+        listRemote("trainings", { order: { column: "training_date", ascending: true } }),
+        attendanceQuery,
+        listRemote("games", {
+          select: student ? "id,opponent,game_date,game_time,place,home_score,away_score,created_at" : "*",
+          order: { column: "game_date", ascending: true }
+        }),
+        listRemote("notices", { order: { column: "published_at", ascending: false }, limit: 100 })
+      ]);
+
+      if (athleteRes.status === "fulfilled") {
+        appState.athletes = athleteRes.value.map(mapAthlete);
+        setModuleStatus("athletes", "ready", null);
+      } else {
+        appState.athletes = [];
+        setModuleStatus("athletes", "error", athleteRes.reason?.message || String(athleteRes.reason));
+      }
+
+      if (trainingRes.status === "fulfilled") {
+        appState.trainings = trainingRes.value.filter(row => !row.archived_at).map(mapTraining);
+        appState.archivedTrainings = trainingRes.value.filter(row => !!row.archived_at).map(mapTraining);
+        setModuleStatus("trainings", "ready", null);
+      } else {
+        appState.trainings = [];
+        appState.archivedTrainings = [];
+        setModuleStatus("trainings", "error", trainingRes.reason?.message || String(trainingRes.reason));
+      }
+
+      appState.archivedAthletes = [];
+
+      if (attendanceRes.status === "fulfilled") {
+        appState.attendance = convertAttendance(attendanceRes.value);
+        cloudAttendanceRows = attendanceRes.value;
+        appState.attendanceRows = attendanceRes.value;
+        setModuleStatus("attendance", "ready", null);
+      } else {
+        appState.attendance = {};
+        cloudAttendanceRows = [];
+        appState.attendanceRows = [];
+        setModuleStatus("attendance", "error", attendanceRes.reason?.message || String(attendanceRes.reason));
+      }
+
+      if (gameRes.status === "fulfilled") {
+        cloudGames = gameRes.value.map(row => mapGame(row, !student));
+        appState.games = cloudGames;
+        setModuleStatus("games", "ready", null);
+      } else {
+        cloudGames = [];
+        appState.games = [];
+        setModuleStatus("games", "error", gameRes.reason?.message || String(gameRes.reason));
+      }
+
+      if (noticeRes.status === "fulfilled") {
+        cloudNotices = noticeRes.value.map(mapNotice);
+        appState.notices = cloudNotices;
+        setModuleStatus("notices", "ready", null);
+      } else {
+        cloudNotices = [];
+        appState.notices = [];
+        setModuleStatus("notices", "error", noticeRes.reason?.message || String(noticeRes.reason));
+      }
+
+      window.SF_CLOUD_READY = true;
+      window.SF_CLOUD_NOTICES = cloudNotices;
+      if (window.sfEnhancements?.setCloudData) {
+        window.sfEnhancements.setCloudData({
+          trainings: [...appState.trainings, ...appState.archivedTrainings],
+          games: cloudGames,
+          notices: cloudNotices,
+          notifications: cloudNotices.map(n => ({ title: n.title, body: n.body, date: n.date }))
+        });
+      }
+      if (typeof window.SF_APP_REFRESH === "function") window.SF_APP_REFRESH();
+      renderGamesContainerState();
+      renderNoticesContainerState();
+      if (window.sfUIv2?.refresh) window.sfUIv2.refresh();
+      banner(`Dados sincronizados com o Supabase. ${student ? (account.athleteId ? "Você está vendo sua ficha e frequência, além dos conteúdos compartilhados." : "Sua conta está ativa. Agenda, jogos e comunicados compartilhados estão disponíveis; a ficha e a frequência aparecerão quando houver identificação segura do cadastro.") : "Cadastros, agenda e chamadas foram carregados do banco."}`, "success");
+      window.dispatchEvent(new CustomEvent("sf:cloud-loaded", { detail: { role: account.role } }));
+      startNoticeRealtime();
+    } catch (error) {
+      window.SF_CLOUD_READY = false;
+      appState.athletes = [];
+      appState.trainings = [];
+      appState.archivedAthletes = [];
+      appState.archivedTrainings = [];
+      appState.attendance = {};
+      appState.attendanceRows = [];
+      cloudAttendanceRows = [];
+      cloudGames = [];
+      appState.games = [];
+      appState.notices = [];
+      window.SF_CLOUD_NOTICES = [];
+      if (window.sfEnhancements?.setCloudData) window.sfEnhancements.setCloudData({ trainings: [], games: [], notices: [], notifications: [] });
+      if (typeof window.SF_APP_REFRESH === "function") window.SF_APP_REFRESH();
+      window.dispatchEvent(new CustomEvent("sf:cloud-failed", { detail: { message: error?.message || "Falha de sincronização" } }));
+      banner(failMessage(error, "Não foi possível carregar os dados compartilhados. O aplicativo não exibirá o cache local como se fosse a base oficial. Verifique a sessão, o esquema e as políticas RLS do Supabase."), "error");
+      console.error("Santa Força: falha ao carregar dados do Supabase", error);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function requireAdmin() {
+    if (!isAdmin()) throw new Error("Esta operação está disponível somente para o administrador.");
+    if (!window.SF_CLOUD_READY) throw new Error("Os dados do Supabase ainda não foram carregados. Tente novamente após a sincronização.");
+  }
+
+  async function saveAthlete(form) {
+    requireAdmin();
+    const id = $("athleteId").value;
+    const name = $("athleteName").value.trim();
+    if (!name) throw new Error("Informe o nome do atleta.");
+    const payload = {
+      name,
+      birth_date: $("athleteAge").value || null,
+      category: $("athleteCategory").value || null,
+      contact: $("athleteContact").value.trim() || null,
+      notes: $("athleteNotes").value.trim() || null
+    };
+    if (id) await window.SF_DATA.update("athletes", id, payload);
+    else await window.SF_DATA.insert("athletes", payload);
+    $("athleteDialog").close();
+    form.reset();
+    await loadCloudState();
+    banner("Ficha do atleta salva no Supabase.", "success");
+  }
+
+  async function saveTraining(form) {
+    requireAdmin();
+    const id = $("trainingId").value;
+    const name = $("trainingName").value.trim();
+    const date = $("trainingDate").value;
+    if (!name || !date) throw new Error("Informe o nome e a data do treinamento.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("A data está em formato inválido. Selecione novamente a data do treinamento.");
+    const payload = {
+      title: name,
+      training_date: date,
+      training_time: $("trainingTime").value || null,
+      place: $("trainingPlace").value.trim() || null,
+      focus: $("trainingFocus").value.trim() || null,
+      archived_at: null
+    };
+    if (id) await window.SF_DATA.update("trainings", id, payload);
+    else await window.SF_DATA.insert("trainings", payload);
+    $("trainingDialog").close();
+    form.reset();
+    await loadCloudState();
+    banner("Treinamento publicado no Supabase e disponível na agenda compartilhada.", "success");
+  }
+
+  async function archiveTraining(id) {
+    requireAdmin();
+    const item = state()?.trainings.find(training => training.id === id);
+    if (!item || !window.confirm(`Arquivar “${item.name}”? O histórico de frequência será preservado.`)) return;
+    await window.SF_DATA.update("trainings", id, { archived_at: new Date().toISOString() });
+    await loadCloudState();
+    banner("Treinamento arquivado. O histórico de chamadas foi preservado.", "success");
+  }
+
+  async function saveAttendance(button) {
+    requireAdmin();
+    const trainingId = $("attendanceTraining")?.value;
+    const athleteId = button.dataset.athlete;
+    if (!trainingId || !athleteId) throw new Error("Selecione um treinamento e um atleta.");
+    const status = button.dataset.mark === "presente" ? "present" : "absent";
+    button.disabled = true;
+    try {
+      await window.SF_DATA.upsert("attendance", {
+        training_id: trainingId,
+        athlete_id: athleteId,
+        status,
+        marked_by: window.SF_AUTH_USER.id
+      }, "training_id,athlete_id");
+      await loadCloudState();
+    } finally { button.disabled = false; }
+  }
+
+  async function clearAttendance() {
+    requireAdmin();
+    const trainingId = $("attendanceTraining")?.value;
+    if (!trainingId) return;
+    if (!window.confirm("Remover todos os registros desta chamada? Esta ação não poderá ser desfeita.")) return;
+    await window.SF_DATA.removeWhere("attendance", { training_id: trainingId });
+    await loadCloudState();
+  }
+
+  async function saveNotice(form) {
+    requireAdmin();
+    const authUserId = window.SF_AUTH_USER?.id;
+    if (!authUserId) {
+      throw new Error("É necessário estar autenticado com um usuário válido para salvar o comunicado.");
+    }
+    const id = form.dataset.editId;
+    const payload = {
+      title: $("noticeTitle").value.trim(),
+      body: $("noticeBody").value.trim(),
+      published_by: authUserId
+    };
+    if (!payload.title || !payload.body) throw new Error("Preencha o título e a mensagem do comunicado.");
+    if (id) await window.SF_DATA.update("notices", id, payload);
+    else await window.SF_DATA.insert("notices", payload);
+    $("noticeDialog").close();
+    form.reset();
+    delete form.dataset.editId;
+    await loadCloudState();
+  }
+
+  async function deleteNotice(id) {
+    requireAdmin();
+    if (!window.confirm("Excluir este comunicado publicado?")) return;
+    await window.SF_DATA.remove("notices", id);
+    await loadCloudState();
+  }
+
+  async function saveGame(form) {
+    requireAdmin();
+    const id = form.dataset.editId;
+    const opponent = $("gameOpponent").value.trim();
+    const date = $("gameDate").value;
+    if (!opponent || !date) throw new Error("Informe o adversário e a data do jogo.");
+    const roster = $("gameRoster").value.trim();
+    const payload = {
+      opponent,
+      game_date: date,
+      game_time: $("gameTime").value || null,
+      place: $("gamePlace").value.trim() || null,
+      home_score: $("gameUs").value === "" ? null : Number($("gameUs").value),
+      away_score: $("gameThem").value === "" ? null : Number($("gameThem").value),
+      roster: roster ? roster.split(",").map(value => value.trim()).filter(Boolean) : []
+    };
+    if (id) await window.SF_DATA.update("games", id, payload);
+    else await window.SF_DATA.insert("games", payload);
+    $("gameDialog").close();
+    form.reset();
+    delete form.dataset.editId;
+    await loadCloudState();
+  }
+
+  async function deleteGame(id) {
+    requireAdmin();
+    if (!window.confirm("Excluir este jogo do calendário compartilhado?")) return;
+    await window.SF_DATA.remove("games", id);
+    await loadCloudState();
+  }
+
+  async function finishLiveGame() {
+    requireAdmin();
+    let match = null;
+    try { match = JSON.parse(localStorage.getItem("sf-live-match") || "null"); } catch { /* estado inválido */ }
+    if (!match || !match.opponent || !match.date) throw new Error("Não existe uma partida válida em andamento para finalizar.");
+    const payload = {
+      opponent: String(match.opponent).trim(),
+      game_date: match.date,
+      game_time: null,
+      place: match.place ? String(match.place).trim() : null,
+      home_score: Number.isFinite(Number(match.home)) ? Number(match.home) : null,
+      away_score: Number.isFinite(Number(match.away)) ? Number(match.away) : null,
+      roster: []
+    };
+    if (!payload.opponent || !payload.game_date) throw new Error("Adversário e data são obrigatórios.");
+    await window.SF_DATA.insert("games", payload);
+    localStorage.removeItem("sf-live-match");
+    await loadCloudState();
+    window.sfModulesV21?.render?.("live-score");
+    banner("Partida registrada no Supabase e exibida no calendário compartilhado.", "success");
+  }
+
+  function showFormError(form, error) {
+    const dialog = form?.closest("dialog");
+    if (!dialog) return;
+    let box = dialog.querySelector("[data-sf-form-error]");
+    if (!box) {
+      box = document.createElement("div");
+      box.setAttribute("data-sf-form-error", "");
+      box.setAttribute("role", "alert");
+      box.setAttribute("aria-live", "assertive");
+      box.style.cssText = "display:block;margin:10px 0;padding:12px;border:1px solid #a94b4b;border-radius:10px;background:#321b1b;color:#ffd0cc;font-size:13px;line-height:1.45;overflow-wrap:anywhere";
+      const submit = form.querySelector('[type="submit"]');
+      if (submit?.parentElement) submit.parentElement.insertBefore(box, submit);
+      else form.appendChild(box);
+    }
+    box.textContent = `Não foi possível salvar: ${error?.message || String(error || "Erro desconhecido")}`;
+    box.hidden = false;
+    if (typeof dialog.showModal === "function" && !dialog.open) dialog.showModal();
+  }
+
+  function runSafely(action, form = null) {
+    return Promise.resolve().then(action).catch(error => {
+      console.error("Santa Força: operação Supabase não concluída", error);
+      if (form) showFormError(form, error);
+      banner(failMessage(error, "A operação não foi confirmada pelo Supabase."), "error");
+      return false;
+    });
+  }
+
+  // Intercepta os formulários antes dos handlers legados locais. Nenhum sucesso é
+  // informado enquanto o Supabase não confirmar a gravação.
+  document.addEventListener("submit", event => {
+    const form = event.target;
+    const handlers = {
+      athleteForm: saveAthlete,
+      trainingForm: saveTraining,
+      noticeForm: saveNotice,
+      gameForm: saveGame
+    };
+    const handler = form && handlers[form.id];
+    if (!handler) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!window.SF_CLOUD_READY) {
+      banner("A gravação foi bloqueada porque a conexão com o Supabase ainda não está pronta.", "error");
+      return;
+    }
+    const submit = form.querySelector('[type="submit"]');
+    const oldError = form.querySelector("[data-sf-form-error]");
+    if (oldError) oldError.remove();
+    if (submit) submit.disabled = true;
+    runSafely(() => handler(form), form).finally(() => { if (submit) submit.disabled = false; });
+  }, true);
+
+  // Ações da lista também usam a base remota; exclusão de atleta fica bloqueada
+  // porque a tabela atual não possui arquivamento e o histórico usa FK RESTRICT.
+  document.addEventListener("click", event => {
+    const target = event.target;
+    const athleteDelete = target.closest?.("[data-delete-athlete]");
+    const trainingDelete = target.closest?.("[data-delete-training]");
+    const mark = target.closest?.("[data-mark]");
+    const clear = target.closest?.("#clearCall");
+    const noticeDelete = target.closest?.("[data-del-notice]");
+    const gameDelete = target.closest?.("[data-del-game]");
+    const liveFinish = target.closest?.('[data-sf-action="finish-live"]');
+
+    if (athleteDelete) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      banner("A exclusão/arquivamento de atletas foi bloqueada: o esquema remoto atual não tem archived_at e o histórico de chamadas referencia a ficha. Nenhum dado foi removido.", "info");
+      return;
+    }
+    const action = trainingDelete ? () => archiveTraining(trainingDelete.dataset.deleteTraining)
+      : mark ? () => saveAttendance(mark)
+      : clear ? () => clearAttendance()
+      : noticeDelete ? () => deleteNotice(noticeDelete.dataset.delNotice)
+      : gameDelete ? () => deleteGame(gameDelete.dataset.delGame)
+      : liveFinish ? () => finishLiveGame()
+      : null;
+    if (action) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (!window.SF_CLOUD_READY) {
+        banner("A conexão com o Supabase ainda não está pronta. A ação não foi salva localmente.", "error");
+        return;
+      }
+      runSafely(action);
+    }
+  }, true);
+
+  window.addEventListener("sf:app-auth-ready", loadCloudState);
+  window.addEventListener("sf:signed-out", () => {
+    stopNoticeRealtime();
+    window.SF_CLOUD_READY = false;
+    cloudAttendanceRows = []; cloudGames = []; cloudNotices = [];
+    window.SF_CLOUD_NOTICES = [];
+    const appState = state();
+    if (appState) {
+      appState.athletes = []; appState.trainings = []; appState.archivedAthletes = [];
+      appState.archivedTrainings = []; appState.attendance = {}; appState.attendanceRows = []; cloudAttendanceRows = []; cloudGames = []; appState.games = []; appState.notices = [];
+      window.SF_CLOUD_NOTICES = [];
+      if (window.sfEnhancements?.setCloudData) window.sfEnhancements.setCloudData({ trainings: [], games: [], notices: [], notifications: [] });
+      if (typeof window.SF_APP_REFRESH === "function") window.SF_APP_REFRESH();
+    }
+    banner("Entre com sua conta para carregar os dados do projeto.", "info");
+  });
+
+  const style = document.createElement("style");
+  style.textContent = `
+    .cloud-state-banner{margin:0 0 16px;padding:12px 14px;border:1px solid #5c5034;border-radius:12px;background:#1b1a16;color:#e7d8ab;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+    .cloud-state-banner[data-kind="success"]{border-color:#356b51;background:#14251d;color:#bde7cd}
+    .cloud-state-banner[data-kind="error"]{border-color:#754040;background:#2b1919;color:#ffc7c0}
+    .cloud-state-banner[hidden]{display:none!important}
+    body.sf-role-student #page-games [data-edit-game],body.sf-role-student #page-games [data-del-game]{display:none!important}
+    #athleteList [data-delete-athlete]{display:none!important}
+    .dashboard-personal-attendance{display:grid;gap:8px;margin-top:14px}
+    .personal-attendance-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;background:#121416;border:1px solid #34302a;border-radius:10px}
+    .personal-attendance-row span{display:grid;gap:3px;min-width:0}
+    .personal-attendance-row b{font-size:12px;overflow-wrap:anywhere}
+    .personal-attendance-row small{color:#9a9da3;font-size:10px}
+    .personal-attendance-row strong{font-size:11px;color:#e5c978;white-space:nowrap}
+    .personal-attendance-row strong[data-status="absent"]{color:#efa1a1}
+  `;
+  document.head.append(style);
+  window.SF_CLOUD_APP = Object.freeze({ reload: loadCloudState, isReady: () => !!window.SF_CLOUD_READY });
+  window.SF_CLOUD_READY = false;
+})();

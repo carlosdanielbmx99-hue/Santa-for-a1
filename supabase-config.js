@@ -1,9 +1,8 @@
-// Santa Força 2.2.5 — configuração pública do Supabase.
-// A publishable/anon key é destinada ao cliente; proteja os dados com RLS.
-(function (global) {
-  "use strict";
-  global.SF_SUPABASE_CONFIG = Object.freeze({
-    url: "https://eaiblezrfjlnlldfzmgy.supabase.co",
-    anonKey: "sb_publishable_syI6nPJtLUEGk3d2KB4sMw_D5IrxrEj"
-  });
-})(window);
+/* Santa Força — configuração pública do Supabase.
+ * Publishable key é própria para frontend e continua protegida por RLS.
+ * Nunca inserir Secret key/service_role neste arquivo.
+ */
+window.SF_SUPABASE_CONFIG = Object.freeze({
+  projectUrl: "https://eaiblezrfjlnlldfzmgy.supabase.co",
+  publishableKey: "sb_publishable_syI6nPJtLUEGk3d2KB4sMw_D5IrxrEj"
+});

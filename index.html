@@ -5,9 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Santa Força · Gestão Esportiva 2.2.5</title>
   <link rel="stylesheet" href="styles.css" />
-  <script defer src="auth-supabase.js"></script>
-  <script defer src="sf-data-supabase.js"></script>
-  <script defer src="sf-cloud-app.js"></script>
+  <!-- Ordem obrigatória: configuração, SDK oficial, autenticação, dados e aplicação. -->
+  <script defer src="supabase-config.js?v=2.2.5-sb1"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="auth-supabase.js?v=2.2.5-sb1"></script>
+  <script defer src="sf-data-supabase.js?v=2.2.5-sb1"></script>
+  <script defer src="sf-cloud-app.js?v=2.2.5-sb1"></script>
 </head>
 <body class="sf-theme">
   <header class="topbar">

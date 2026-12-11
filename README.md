@@ -18,8 +18,8 @@ A gravação administrativa só mostra confirmação depois que o Supabase retor
 
 ## Limitações conhecidas — não apresentar como sincronizado
 
-- A tela de criação de conta para atleta ainda não existe na interface. `signUpAthlete` é uma função disponível no módulo de autenticação, não um fluxo completo apresentado ao usuário.
-- A conta `student` precisa estar associada a uma ficha por `profiles.athlete_id`. A atualização desse campo é deliberadamente bloqueada no cliente; o esquema fornecido não contém um procedimento RPC seguro de associação acessível pelo aplicativo. A associação precisa ser feita pelo proprietário por um procedimento administrativo seguro no Supabase.
+- O módulo de autenticação aceita contas de atleta criadas pelo fluxo habilitado no Supabase Auth. O gatilho `sf_auth_user_profile_created` atribui automaticamente `role='student'`; a confirmação de e-mail, se ativada no projeto, continua sendo exigida pelo Supabase.
+- Contas `student` entram sem aprovação ou vínculo manual do administrador. Se `profiles.athlete_id` estiver preenchido, o app mostra a ficha e a frequência daquela pessoa; se estiver vazio, a conta continua ativa e acessa os conteúdos compartilhados, sem receber dados pessoais de outros atletas.
 - A ficha complementar do atleta (nickname, posição, camisa, altura, peso, biografia e foto), estatísticas, avaliações físicas, planos, biblioteca, escalações, quadro tático, competições complementares, galeria, documentos e lembretes ainda têm partes locais. Os perfis individuais abrem pelo cadastro de Atletas, mas seus campos extras não sincronizam entre aparelhos.
 - O plano de treino não possui vínculo de chave estrangeira com a sessão em `public.trainings` no esquema fornecido. Por isso, esta versão não inventa uma associação automática entre plano e sessão.
 - O esquema SQL fornecido não contém uma tabela própria de modalidades. A navegação já usa “Modalidades”, mas a classificação real por modalidade e as experiências específicas de cada esporte exigem evolução segura do esquema e das telas.
@@ -30,7 +30,7 @@ A gravação administrativa só mostra confirmação depois que o Supabase retor
 ## Autenticação e segurança
 
 - O aplicativo exige Supabase Auth. A seleção “Administrador/Atleta” apenas escolhe o fluxo; o papel real vem de `public.profiles`.
-- Uma conta `student` sem `athlete_id` é bloqueada no login.
+- Uma conta `student` sem `athlete_id` não é bloqueada: agenda, jogos e comunicados compartilhados continuam disponíveis.
 - O cliente não permite alterar `role`, `athlete_id` ou `user_id` em `profiles`.
 - `supabase-config.js` foi preservado. Ele contém somente a configuração pública usada pelo aplicativo. Nunca colocar `service_role` ou segredo no frontend.
 - A configuração remota de RLS, URLs de autenticação, SMTP e gatilhos não foi alterada nem validada contra o projeto remoto nesta entrega.

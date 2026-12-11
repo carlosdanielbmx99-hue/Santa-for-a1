@@ -233,13 +233,17 @@
 
     try {
       const student = account.role === "student";
-      if (student && !account.athleteId) throw new Error("A conta de atleta ainda não está vinculada à sua ficha.");
-
+      // Conta de atleta não depende de aprovação nem de vínculo administrativo.
+      // Sem athlete_id, libera os módulos compartilhados, mas não consulta fichas/frequências de terceiros.
       const athleteQuery = student
-        ? listRemote("athletes", { select: "id,name,birth_date,category,created_at", filters: { id: account.athleteId } })
+        ? (account.athleteId
+          ? listRemote("athletes", { select: "id,name,birth_date,category,created_at", filters: { id: account.athleteId } })
+          : Promise.resolve([]))
         : listRemote("athletes", { order: { column: "name", ascending: true } });
       const attendanceQuery = student
-        ? listRemote("attendance", { filters: { athlete_id: account.athleteId }, order: { column: "marked_at", ascending: false } })
+        ? (account.athleteId
+          ? listRemote("attendance", { filters: { athlete_id: account.athleteId }, order: { column: "marked_at", ascending: false } })
+          : Promise.resolve([]))
         : listRemote("attendance", { order: { column: "marked_at", ascending: false } });
 
       MODULE_NAMES.forEach((m) => setModuleStatus(m, "loading", null));
@@ -323,7 +327,7 @@
       renderGamesContainerState();
       renderNoticesContainerState();
       if (window.sfUIv2?.refresh) window.sfUIv2.refresh();
-      banner(`Dados sincronizados com o Supabase. ${student ? "Você está vendo somente sua ficha e sua frequência, além da agenda e dos comunicados liberados." : "Cadastros, agenda e chamadas foram carregados do banco."}`, "success");
+      banner(`Dados sincronizados com o Supabase. ${student ? (account.athleteId ? "Você está vendo sua ficha e frequência, além dos conteúdos compartilhados." : "Sua conta está ativa. Agenda, jogos e comunicados compartilhados estão disponíveis; a ficha e a frequência aparecerão quando houver identificação segura do cadastro.") : "Cadastros, agenda e chamadas foram carregados do banco."}`, "success");
       window.dispatchEvent(new CustomEvent("sf:cloud-loaded", { detail: { role: account.role } }));
       startNoticeRealtime();
     } catch (error) {

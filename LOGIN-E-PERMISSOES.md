@@ -6,7 +6,7 @@ A tela de entrada oferece dois seletores:
 - **Administrador** (`profiles.role = 'admin'`): área de gestão.
 - **Atleta** (`profiles.role = 'student'`): área pessoal do atleta.
 
-O rótulo visível é “Atleta”, mantendo `student` como valor interno para compatibilidade com o esquema já existente. A seleção na tela não concede papel. Depois de autenticar email e senha pelo Supabase Auth, o cliente consulta `public.profiles` e confere se o papel do banco corresponde ao fluxo selecionado. Contas de atleta precisam estar vinculadas a uma ficha por `athlete_id`.
+O rótulo visível é “Atleta”, mantendo `student` como valor interno para compatibilidade com o esquema já existente. A seleção na tela não concede papel. Depois de autenticar email e senha pelo Supabase Auth, o cliente consulta `public.profiles` e confere se o papel do banco corresponde ao fluxo selecionado. Contas de atleta não precisam de aprovação nem de vínculo manual para entrar. `athlete_id` serve apenas para associar, quando já houver essa informação, a ficha e a frequência individuais.
 
 ## Estado de ativação
 
@@ -16,7 +16,7 @@ A preparação de código está incluída em `auth-supabase.js` e `supabase-conf
 
 - Novas contas criadas no Supabase Auth recebem automaticamente `role='student'` pelo trigger SQL.
 - O proprietário do projeto promove somente o usuário administrativo pelo SQL Editor (`role='admin'`).
-- Cada conta de atleta deve ser associada à sua ficha via `athlete_id`.
+- Toda conta pública nova recebe automaticamente `role='student'` pelo gatilho do banco e pode acessar os conteúdos compartilhados sem ação do administrador. Se não houver `athlete_id`, os dados individuais ficam vazios, sem expor fichas de terceiros.
 - O cliente não pode atualizar `role`, `athlete_id` ou `user_id`.
 - Não existe cadastro público irrestrito nesta preparação.
 

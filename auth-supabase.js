@@ -50,9 +50,6 @@
       if (profile.role !== requestedRole) throw new Error(profile.role === "admin"
         ? "Esta conta é administrativa. Selecione Administrador."
         : "Esta conta é de atleta. Selecione Atleta.");
-      if (profile.role === "student" && !profile.athlete_id) {
-        throw new Error("Conta autenticada, mas ainda sem vínculo com a ficha do atleta. Peça ao administrador para concluir o vínculo.");
-      }
       return accountFrom(data.user, profile);
     } catch (err) {
       await client.auth.signOut();
@@ -89,7 +86,7 @@
       throw new Error(error.message || "Não foi possível criar a conta.");
     }
     return { userId: data.user?.id || null, needsEmailConfirmation: !data.session,
-      message: "Cadastro recebido. A conta recebe o papel de atleta; o acesso depende da confirmação do e-mail e do vínculo feito pelo administrador." };
+      message: "Cadastro recebido. A conta recebe automaticamente o papel de atleta e pode acessar o aplicativo após a confirmação do e-mail, se ela estiver habilitada no Supabase." };
   }
 
   async function resetPassword(email) {
@@ -124,9 +121,6 @@
       const { data, error } = await client.auth.getSession();
       if (error || !data?.session?.user) return;
       const profile = await profileFor(client, data.session.user);
-      if (profile.role === "student" && !profile.athlete_id) {
-        await client.auth.signOut(); return;
-      }
       window.dispatchEvent(new CustomEvent("sf:authenticated", { detail: accountFrom(data.session.user, profile) }));
     } catch (err) { console.warn("Sessão Santa Força não restaurada:", err?.message || err); }
   }

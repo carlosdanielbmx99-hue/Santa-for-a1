@@ -5,7 +5,7 @@
 1. O usuário escolhe Administrador ou Atleta apenas para selecionar o fluxo de entrada.
 2. O app autentica e-mail e senha pelo Supabase Auth.
 3. O papel é consultado em `public.profiles`; a escolha na interface não concede privilégios.
-4. Uma conta `student` precisa ter `athlete_id` vinculado à sua ficha. Sem o vínculo, o acesso é bloqueado.
+4. Toda conta `student` pode entrar sem aprovação do administrador. `athlete_id` é opcional e só habilita a visualização da ficha e da frequência individuais.
 5. O gatilho descrito nos SQLs históricos cria perfil com papel inicial `student`. A existência desse gatilho no arquivo não prova que ele está ativo no projeto remoto.
 
 O atalho `demo-admin` não existe e não deve ser reintroduzido. Preserve a conta administrativa atual.
@@ -29,12 +29,13 @@ A camada do aplicativo agora apresenta uma mensagem compreensível quando o prov
 
 O provedor de e-mail padrão do Supabase está atualmente limitado a 2 mensagens por hora por projeto e também restringe o envio a endereços autorizados da equipe. Para uso real, configure SMTP próprio ou o Send Email Hook; depois, configure o limite em **Authentication → Rate Limits** conforme a capacidade do serviço escolhido. Apenas aumentar o plano não altera esse limite padrão. Configure SPF/DKIM/DMARC com o provedor de e-mail.
 
-## Cadastro de atleta e vínculo à ficha
+## Acesso automático de atletas
 
-- O método `signUpAthlete` cria uma conta Auth com metadados de nome e não aceita papel administrativo fornecido pelo cliente.
-- Ainda não há tela de cadastro no app, portanto o usuário final não consegue iniciar esse fluxo pela interface desta versão.
-- O gatilho histórico cria `public.profiles` com `role = 'student'`, mas a associação `profiles.athlete_id` exige uma ação administrativa protegida. O aplicativo não atualiza esse campo e não deve receber permissão para fazê-lo.
-- Antes de liberar um atleta, confirme no painel administrativo que a conta é `student` e vincule-a à ficha correta usando o processo administrativo seguro mantido pelo proprietário do banco. Não execute SQL de criação nem reaplique os arquivos de setup para isso.
+- O gatilho `sf_auth_user_profile_created` cria o perfil com `role = 'student'` automaticamente para cada nova conta Auth.
+- O aplicativo não exige aprovação do administrador nem preenchimento de `athlete_id` para permitir o login.
+- Sem `athlete_id`, o atleta acessa agenda, jogos e comunicados compartilhados. O app não mostra fichas nem frequências de outras pessoas.
+- Quando `athlete_id` já estiver preenchido, a conta vê somente a ficha e a frequência correspondentes.
+- A confirmação de e-mail continua dependendo da configuração do Supabase Auth; isso não é aprovação administrativa.
 
 ## O que não fazer
 

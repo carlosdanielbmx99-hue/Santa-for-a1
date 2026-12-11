@@ -50,9 +50,6 @@
       if (profile.role !== requestedRole) throw new Error(profile.role === "admin"
         ? "Esta conta é administrativa. Selecione Administrador."
         : "Esta conta é de atleta. Selecione Atleta.");
-      if (profile.role === "student" && !profile.athlete_id) {
-        throw new Error("Conta autenticada, mas ainda sem vínculo com a ficha do atleta. Peça ao administrador para concluir o vínculo.");
-      }
       return accountFrom(data.user, profile);
     } catch (err) {
       await client.auth.signOut();

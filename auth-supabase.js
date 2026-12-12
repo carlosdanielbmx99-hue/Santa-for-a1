@@ -25,7 +25,15 @@
     const { data, error } = await client.from("profiles")
       .select("user_id, role, display_name, full_name, nickname, athlete_id, birth_date, contact")
       .eq("user_id", user.id).maybeSingle();
-    if (error) throw new Error("Não foi possível consultar o perfil. Verifique as políticas RLS de profiles.");
+    if (error) {
+      const parts = [
+        error.message,
+        error.code ? `Código: ${error.code}` : "",
+        error.details ? `Detalhes: ${error.details}` : "",
+        error.hint ? `Dica: ${error.hint}` : ""
+      ].filter(Boolean);
+      throw new Error(`Falha ao consultar public.profiles: ${parts.join(" | ")}`);
+    }
     if (!data) throw new Error("A conta foi criada, mas o perfil ainda não apareceu. Verifique o gatilho de profiles.");
     if (!["admin", "student"].includes(data.role)) throw new Error("Papel de acesso inválido no perfil.");
     return data;

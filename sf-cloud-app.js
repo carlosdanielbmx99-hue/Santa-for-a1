@@ -153,6 +153,11 @@
       age: ageFromBirthDate(row.birth_date),
       birthDate: row.birth_date || "",
       category: row.category || "A definir",
+      modality: row.modality || "Basquete",
+      position: row.position || "",
+      height: row.height ?? row.height_cm ?? "",
+      photoPath: row.photo_path || "",
+      photoUrl: "",
       contact: row.contact || "",
       notes: row.notes || "",
       createdAt: row.created_at || ""
@@ -237,7 +242,7 @@
       // Sem athlete_id, libera os módulos compartilhados, mas não consulta fichas/frequências de terceiros.
       const athleteQuery = student
         ? (account.athleteId
-          ? listRemote("athletes", { select: "id,name,birth_date,category,created_at", filters: { id: account.athleteId } })
+          ? listRemote("athletes", { select: "id,name,birth_date,category,modality,position,height,photo_path,contact,notes,created_at", filters: { id: account.athleteId } })
           : Promise.resolve([]))
         : listRemote("athletes", { order: { column: "name", ascending: true } });
       const attendanceQuery = student
@@ -264,6 +269,12 @@
       if (athleteRes.status === "fulfilled") {
         appState.athletes = athleteRes.value.map(mapAthlete);
         setModuleStatus("athletes", "ready", null);
+        const withPhotos = await Promise.all(appState.athletes.map(async athlete => {
+          if (!athlete.photoPath || !window.SF_DATA?.createSignedUrl) return athlete;
+          try { athlete.photoUrl = await window.SF_DATA.createSignedUrl(athlete.photoPath, 3600); } catch (photoError) { console.warn("Santa Força: não foi possível carregar a foto do atleta", photoError); }
+          return athlete;
+        }));
+        appState.athletes = withPhotos;
       } else {
         appState.athletes = [];
         setModuleStatus("athletes", "error", athleteRes.reason?.message || String(athleteRes.reason));
@@ -363,13 +374,26 @@
     const id = $("athleteId").value;
     const name = $("athleteName").value.trim();
     if (!name) throw new Error("Informe o nome do atleta.");
+    const photoFile = $("athletePhoto")?.files?.[0] || null;
+    let photoPath = null;
+    if (photoFile) {
+      if (!["image/jpeg","image/png","image/webp"].includes(photoFile.type) || photoFile.size > 2 * 1024 * 1024) {
+        throw new Error("A foto deve ser JPG, PNG ou WEBP e ter no máximo 2 MB.");
+      }
+      const uploaded = await window.SF_DATA.uploadPrivate(photoFile, "athlete-photos");
+      photoPath = uploaded.path;
+    }
     const payload = {
       name,
       birth_date: $("athleteAge").value || null,
+      height: $("athleteHeight").value ? Number($("athleteHeight").value) : null,
       category: $("athleteCategory").value || null,
+      modality: $("athleteModality").value.trim() || "Basquete",
+      position: $("athletePosition").value.trim() || null,
       contact: $("athleteContact").value.trim() || null,
       notes: $("athleteNotes").value.trim() || null
     };
+    if (photoPath) payload.photo_path = photoPath;
     if (id) await window.SF_DATA.update("athletes", id, payload);
     else await window.SF_DATA.insert("athletes", payload);
     $("athleteDialog").close();
@@ -511,11 +535,15 @@
       roster: []
     };
     if (!payload.opponent || !payload.game_date) throw new Error("Adversário e data são obrigatórios.");
-    await window.SF_DATA.insert("games", payload);
+    if (!match.gameId) throw new Error("Este placar não está vinculado a um evento do calendário. Cancele e inicie a partida selecionando um evento.");
+    await window.SF_DATA.update("games", match.gameId, {
+      home_score: payload.home_score,
+      away_score: payload.away_score
+    });
     localStorage.removeItem("sf-live-match");
     await loadCloudState();
     window.sfModulesV21?.render?.("live-score");
-    banner("Partida registrada no Supabase e exibida no calendário compartilhado.", "success");
+    banner("Resultado atualizado no evento original do calendário. Nenhuma partida duplicada foi criada.", "success");
   }
 
   function showFormError(form, error) {

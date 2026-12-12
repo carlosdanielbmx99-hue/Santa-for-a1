@@ -2,10 +2,10 @@
 (() => {
   "use strict";
   const TABLES = new Set([
-    "profiles","athletes","trainings","attendance","games","notices","competitions",
+    "profiles","athletes","trainings","attendance","games","notices","competitions","sf_project_settings",
     "player_game_stats","physical_assessments","training_plans","exercise_library",
     "team_lineups","tactical_plays","sf_reminders","team_media","team_documents",
-    "game_score_events","conversations","conversation_members","messages"
+    "game_score_events","conversations","conversation_members","messages","sf_project_settings"
   ]);
   const ADMIN_WRITE = new Set([
     "athletes","trainings","attendance","games","notices","competitions",
@@ -93,15 +93,33 @@
   }
   async function uploadPrivate(file, folder = "team") {
     if (account()?.role !== "admin") throw new Error("Somente o administrador pode enviar arquivos.");
-    if (!(file instanceof File) || !file.size || file.size > 10 * 1024 * 1024) throw new Error("Arquivo inválido ou maior que 10 MB.");
-    const allowed = ["image/jpeg","image/png","image/webp","application/pdf","text/plain"];
-    if (!allowed.includes(file.type)) throw new Error("Formato de arquivo não permitido.");
+    const maxBytes = 50 * 1024 * 1024;
+    if (!(file instanceof File) || !file.size || file.size > maxBytes) throw new Error("Arquivo inválido ou maior que 50 MB.");
+    const allowed = ["image/jpeg","image/png","image/webp","application/pdf","text/plain","video/mp4","video/webm","video/quicktime"];
+    if (!allowed.includes(file.type)) throw new Error("Formato não permitido. Use JPG, PNG, WEBP, MP4, WEBM ou MOV.");
+    const isVideo = file.type.startsWith("video/");
+    if (isVideo && file.size > 50 * 1024 * 1024) throw new Error("O vídeo ultrapassa o limite de 50 MB.");
     const sb = await client();
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
     const path = `${folder}/${Date.now()}-${crypto.randomUUID()}-${safeName}`;
     const { data, error } = await sb.storage.from("sf-team-media").upload(path, file, { contentType: file.type, upsert: false });
     if (error) throw error;
     return { path: data.path, fileName: file.name, mimeType: file.type, fileSize: file.size };
+  }
+  async function createSignedUrl(path, expiresIn = 3600) {
+    if (!path) return null;
+    const sb = await client();
+    const { data, error } = await sb.storage.from("sf-team-media").createSignedUrl(path, expiresIn);
+    if (error) throw error;
+    return data?.signedUrl || null;
+  }
+  async function removePrivate(path) {
+    if (account()?.role !== "admin") throw new Error("Somente o administrador pode remover arquivos.");
+    if (!path) return true;
+    const sb = await client();
+    const { error } = await sb.storage.from("sf-team-media").remove([path]);
+    if (error) throw error;
+    return true;
   }
   async function downloadPrivate(path) {
     const sb = await client();
@@ -119,5 +137,5 @@
       return () => { if (channel) sb.removeChannel(channel); };
     });
   }
-  window.SF_DATA = Object.freeze({ list, insert, upsert, update, remove, removeWhere, uploadPrivate, downloadPrivate, subscribe });
+  window.SF_DATA = Object.freeze({ list, insert, upsert, update, remove, removeWhere, uploadPrivate, createSignedUrl, removePrivate, downloadPrivate, subscribe });
 })();

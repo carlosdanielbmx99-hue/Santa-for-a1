@@ -1,25 +1,24 @@
-# Santa Força 2.2.5 — correção da inicialização Supabase
+# Santa Força 2.2.6 — instalação e atualização
 
-## Configuração
-- `supabase-config.js` centraliza a Project URL e a publishable key pública do projeto.
-- O SDK oficial `@supabase/supabase-js` v2 é carregado pelo CDN antes dos scripts de autenticação e dados.
-- Os scripts usam `defer` e são declarados na ordem de dependência.
-- A chave incluída é pública (publishable). Nunca coloque `service_role` ou `secret key` no frontend.
+## Publicar os arquivos do aplicativo
 
-## Publicação pelo GitHub
-1. Extraia o ZIP.
-2. No repositório do Santa Força, substitua os arquivos pelos arquivos desta pasta, mantendo todos na mesma raiz em que está o `index.html`.
-3. Confirme que `supabase-config.js` foi enviado junto com `index.html` e os demais arquivos.
-4. Faça commit e aguarde a publicação do GitHub Pages/hospedagem.
-5. Abra o site e faça uma recarga forçada ou limpe os dados/cache do site se a hospedagem/CDN ainda servir a versão anterior.
+1. Faça uma cópia de segurança do repositório/hospedagem atual.
+2. Extraia o ZIP e copie o conteúdo da pasta do projeto para a mesma raiz em que está o `index.html`, mantendo a estrutura de pastas.
+3. Publique os arquivos atualizados, incluindo `index.html`, `modules-v21.js`, `sf-cloud-app.js`, `sf-data-supabase.js`, `sw.js`, `manifest.webmanifest` e `MIGRACAO-2.2.6-PERFIS-BIBLIOTECA.sql`.
+4. Aguarde a hospedagem publicar os arquivos e faça uma recarga forçada no navegador. O Service Worker usa o cache `santa-forca-shell-v306` para descartar a versão anterior.
 
-## Banco de dados
-Esta correção de configuração não exige SQL adicional. O arquivo `MIGRACAO-2.2.5-COMPLETA.sql` foi mantido no pacote, mas **não execute novamente sem verificar o estado do banco**. O cadastro automático de ficha depende de o trigger `sf_auth_user_profile_created`, a função `sf_create_profile_for_auth_user` e as colunas/tabelas esperadas já existirem. Se ainda não foram aplicados, revisar a migração com o schema real antes de executá-la.
+## Atualização do banco Supabase
 
-## Auditoria e limites dos testes
-- Verificados os arquivos presentes no ZIP, a ordem de scripts, a existência de chamadas `createClient`, login, cadastro, sessão, logout, leitura/gravação e trigger SQL descrito na migração.
-- A sintaxe JavaScript foi validada localmente com `node --check`.
-- Não foi possível autenticar contra o projeto real, criar usuário de teste, confirmar políticas RLS, confirmar os dados das tabelas ou testar Realtime sem acesso de execução ao projeto Supabase.
-- Login de administrador depende de `profiles.role = 'admin'` e das políticas RLS existentes permitirem que o usuário leia seu próprio perfil.
-- O fluxo de cadastro cria `profiles` e `athletes` pelo trigger SQL após criação da conta. Se a confirmação de e-mail estiver habilitada, a sessão pode não ser criada até a confirmação.
-- Não há Service Worker no pacote fornecido; os parâmetros de versão nos scripts ajudam a evitar reaproveitamento de arquivos JS antigos pelo cache HTTP, mas a política de cache da hospedagem também deve ser considerada.
+1. Faça backup do banco atual.
+2. No SQL Editor do Supabase, confira se existem `public.athletes`, `public.exercise_library`, `public.team_lineups`, `public.games`, o bucket `sf-team-media` e as tabelas `public.team_media` e `public.team_documents`, além das funções `public.is_sf_admin()` e `public.sf_owns_athlete(uuid)`.
+3. Revise o arquivo `MIGRACAO-2.2.6-PERFIS-BIBLIOTECA.sql` com o esquema efetivamente utilizado no projeto.
+4. Só então execute essa migração. Ela é idempotente para as colunas e políticas que altera, mas pressupõe que as tabelas e a função administrativa já existam.
+5. Não execute novamente `supabase_setup.sql` em um banco que já contém dados. Não execute migrações históricas 2.2.5 sem revisar o estado atual.
+
+## Armazenamento de fotos e vídeos
+
+O bucket `sf-team-media` permanece privado. A leitura é limitada ao administrador, aos vídeos de exercícios publicados e à própria foto do atleta vinculado. O aplicativo permite fotos JPG/PNG/WEBP até 2 MB e vídeos MP4/WEBM/MOV até 50 MB. O envio é exclusivo do administrador; atletas autenticados podem visualizar apenas os materiais publicados. A reprodução utiliza URLs assinadas, não links públicos permanentes.
+
+## Limites de validação
+
+A atualização foi validada estaticamente com `node --check` nos arquivos JS e nos scripts inline. Não foi possível autenticar contra o Supabase remoto nem testar as políticas RLS, Storage, câmera ou reprodução em um Android físico nesta execução. Use `TESTES-2.2.6.md` para validar esses pontos com as contas reais autorizadas.

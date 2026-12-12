@@ -48,7 +48,8 @@ grant update (display_name, nickname, full_name, avatar_path, jersey_number, pos
 -- Dados esportivos. A política administrativa é deliberadamente restrita a ADM.
 create table if not exists public.athletes (
   id uuid primary key default gen_random_uuid(), name text not null,
-  birth_date date, category text, contact text, notes text,
+  birth_date date, category text, modality text not null default 'Basquete',
+  position text, height numeric, photo_path text, contact text, notes text,
   created_at timestamptz not null default now(), updated_at timestamptz not null default now()
 );
 create table if not exists public.trainings (
@@ -239,11 +240,13 @@ create table if not exists public.training_plans (
 create table if not exists public.exercise_library (
   id uuid primary key default gen_random_uuid(),
   name text not null,
+  modality text not null default 'Basquete',
   category text not null,
   duration text not null default '',
   positions text not null default 'Todas',
   description text not null default '',
   video_url text,
+  video_path text,
   is_published boolean not null default true,
   created_by uuid references auth.users(id),
   created_at timestamptz not null default now()
@@ -370,10 +373,31 @@ using (public.is_sf_admin() or athlete_id is null or public.sf_owns_athlete(athl
 
 -- Bucket privado. As tabelas team_media/team_documents guardam o caminho e metadados.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('sf-team-media','sf-team-media',false,10485760,array['image/jpeg','image/png','image/webp','application/pdf','text/plain'])
-on conflict (id) do update set public=false, file_size_limit=10485760;
+values ('sf-team-media','sf-team-media',false,52428800,array['image/jpeg','image/png','image/webp','application/pdf','text/plain','video/mp4','video/webm','video/quicktime'])
+on conflict (id) do update set public=false, file_size_limit=52428800, allowed_mime_types=array['image/jpeg','image/png','image/webp','application/pdf','text/plain','video/mp4','video/webm','video/quicktime'];
 drop policy if exists sf_private_media_read_members on storage.objects;
-create policy sf_private_media_read_members on storage.objects for select to authenticated using (bucket_id='sf-team-media');
+create policy sf_private_media_read_members on storage.objects for select to authenticated
+using (
+  bucket_id='sf-team-media' and (
+    public.is_sf_admin()
+    or exists (
+      select 1 from public.exercise_library e
+      where e.is_published = true and e.video_path = storage.objects.name
+    )
+    or exists (
+      select 1 from public.athletes a
+      where a.photo_path = storage.objects.name and public.sf_owns_athlete(a.id)
+    )
+      or exists (
+        select 1 from public.team_media m
+        where m.storage_path = storage.objects.name
+      )
+      or exists (
+        select 1 from public.team_documents d
+        where d.storage_path = storage.objects.name
+      )
+  )
+);
 drop policy if exists sf_private_media_write_admin on storage.objects;
 create policy sf_private_media_write_admin on storage.objects for insert to authenticated with check (bucket_id='sf-team-media' and public.is_sf_admin());
 drop policy if exists sf_private_media_update_admin on storage.objects;

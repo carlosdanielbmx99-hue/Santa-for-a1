@@ -23,7 +23,7 @@
 
   async function profileFor(client, user) {
     const { data, error } = await client.from("profiles")
-      .select("user_id, role, display_name, full_name, nickname, athlete_id")
+      .select("user_id, role, display_name, full_name, nickname, athlete_id, birth_date, contact")
       .eq("user_id", user.id).maybeSingle();
     if (error) throw new Error("Não foi possível consultar o perfil. Verifique as políticas RLS de profiles.");
     if (!data) throw new Error("A conta foi criada, mas o perfil ainda não apareceu. Verifique o gatilho de profiles.");
@@ -69,13 +69,13 @@
     } catch { return null; }
   }
 
-  async function signUpAthlete({ email, password, fullName, nickname = "" }) {
+  async function signUpAthlete({ email, password, fullName, nickname = "", birthDate = "", contact = "" }) {
     const client = await getClient();
-    if (!email || !password || password.length < 8 || !fullName?.trim()) {
-      throw new Error("Informe nome, e-mail e senha com pelo menos 8 caracteres.");
+    if (!email || !password || password.length < 8 || !fullName?.trim() || !birthDate || !contact?.trim()) {
+      throw new Error("Informe nome, e-mail, senha, data de nascimento e contato.");
     }
     const redirectTo = authRedirectUrl();
-    const options = { data: { full_name: fullName.trim(), nickname: nickname.trim() } };
+    const options = { data: { full_name: fullName.trim(), nickname: nickname.trim(), birth_date: birthDate, contact: contact.trim() } };
     if (redirectTo) options.emailRedirectTo = redirectTo;
     const { data, error } = await client.auth.signUp({ email: email.trim(), password, options });
     if (error) {

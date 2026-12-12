@@ -12,11 +12,39 @@
     if (!configured()) throw new Error("Supabase não configurado. Confira supabase-config.js.");
     if (!clientPromise) {
       clientPromise = (async () => {
-        const sdk = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm");
+        // Tenta provedores ESM alternativos caso o CDN principal esteja indisponível.
+        const sources = [
+          "https://esm.sh/@supabase/supabase-js@2",
+          "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm",
+          "https://esm.run/@supabase/supabase-js@2"
+        ];
+        let sdk = null;
+        let lastError = null;
+        for (const source of sources) {
+          try {
+            sdk = await import(source);
+            if (typeof sdk.createClient === "function") break;
+            sdk = null;
+            throw new Error("O módulo carregado não exportou createClient.");
+          } catch (error) {
+            lastError = error;
+          }
+        }
+        if (!sdk) {
+          throw new Error(
+            "Não foi possível carregar a biblioteca do Supabase. " +
+            "Verifique a conexão com a internet ou a disponibilidade dos CDNs. " +
+            (lastError?.message || "")
+          );
+        }
         return sdk.createClient(cfg.projectUrl, cfg.publishableKey, {
           auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
         });
-      })();
+      })().catch(error => {
+        // Permite tentar novamente em vez de manter uma Promise rejeitada para sempre.
+        clientPromise = null;
+        throw error;
+      });
     }
     return clientPromise;
   }

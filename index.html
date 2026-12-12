@@ -1576,5 +1576,47 @@ async function answerAssistant(question){
 }
 </style>
 
+
+<style id="sf-native-safe-area-and-profile-photo-fix">
+/* Corrige a área segura do Android: o cabeçalho não fica por baixo dos ícones do sistema. */
+@media(max-width:700px){
+  body{padding-top:max(env(safe-area-inset-top, 0px),24px)!important}
+  .app-shell{min-height:calc(100vh - max(env(safe-area-inset-top, 0px),24px))}
+  .main{padding-top:0!important}
+  .topbar{position:relative;z-index:1;height:54px!important;min-height:54px;margin-top:0!important;margin-bottom:14px!important;padding:0 2px;gap:10px;overflow:hidden}
+  .mobile-brand{min-width:0;flex:1;gap:8px;white-space:nowrap}
+  .mobile-brand strong,.mobile-brand b{overflow:hidden;text-overflow:ellipsis}
+  .topbar-right{flex:0 1 auto;max-width:44%;text-align:right;white-space:normal;line-height:1.25}
+}
+/* Foto do perfil: círculo real, recorte interno e botão de edição sobreposto sem deformar a imagem. */
+.profile-avatar-wrap{
+  position:relative!important;display:block!important;box-sizing:border-box!important;
+  width:124px!important;height:124px!important;min-width:124px!important;min-height:124px!important;
+  max-width:124px!important;max-height:124px!important;flex:0 0 124px!important;
+  aspect-ratio:1/1!important;border-radius:50%!important;overflow:hidden!important;
+  isolation:isolate;margin:0 auto 18px!important;padding:0!important;
+}
+.profile-avatar-wrap img,
+.profile-avatar-wrap img.visible{
+  position:absolute!important;inset:0!important;display:block!important;
+  width:100%!important;height:100%!important;min-width:100%!important;min-height:100%!important;
+  max-width:none!important;max-height:none!important;object-fit:cover!important;
+  object-position:center!important;border-radius:50%!important;margin:0!important;padding:0!important;
+  transform:none!important;z-index:0!important;
+}
+.profile-avatar-wrap img:not(.visible){display:none!important}
+.profile-avatar-wrap>#profileInitial{position:absolute;inset:0;display:grid;place-items:center;z-index:1;pointer-events:none}
+.profile-avatar-wrap img.visible+#profileInitial{display:none!important}
+.profile-avatar-wrap .profile-avatar-edit{position:absolute!important;right:2px!important;bottom:2px!important;z-index:3!important;width:36px!important;height:36px!important;border-radius:50%!important;display:grid!important;place-items:center!important;padding:0!important}
+.profile-showcase-card{text-align:center;overflow:hidden}
+.profile-showcase-card>#profileDisplayName{margin:0 auto 4px;max-width:100%;overflow-wrap:anywhere;line-height:1.2}
+.profile-showcase-card>.profile-nickname-caption,.profile-showcase-card>.profile-role-description{margin:5px auto;overflow-wrap:anywhere}
+@media(max-width:560px){
+  .profile-avatar-wrap{width:108px!important;height:108px!important;min-width:108px!important;min-height:108px!important;max-width:108px!important;max-height:108px!important;flex-basis:108px!important;margin-bottom:16px!important}
+  .profile-showcase-card{padding:18px 14px!important}
+  .profile-showcase-card>#profileDisplayName{font-size:clamp(21px,6vw,28px)!important}
+}
+</style>
+
 </body>
 </html>

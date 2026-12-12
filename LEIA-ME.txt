@@ -1,19 +1,13 @@
-CORREÇÃO DO CARREGAMENTO DO SUPABASE — SANTA FORÇA
+SANTA FORÇA — CORREÇÃO DE INTERFACE
 
-Conteúdo:
-- auth-supabase.js: versão corrigida com três provedores ESM em sequência.
-- O arquivo supabase-config.js não foi alterado.
-- Nenhum SQL, usuário, senha, tabela, política RLS ou configuração do projeto foi alterado.
+Conteúdo: index.html corrigido.
 
-INSTALAÇÃO:
-1. No projeto-fonte do Santa Força, abra a pasta assets/public/.
-2. Faça uma cópia de segurança do auth-supabase.js atual.
-3. Substitua-o pelo auth-supabase.js deste pacote.
-4. Reconstrua o APK pelo mesmo processo usado anteriormente.
-5. Teste o login com internet ativa.
+Aplicação:
+1. Faça uma cópia de segurança do index.html atual.
+2. Substitua somente o index.html do projeto pelo arquivo deste pacote.
+3. Mantenha todos os demais arquivos, especialmente supabase-config.js, auth-supabase.js e sf-data-supabase.js.
+4. Gere novamente o APK pelo fluxo habitual.
 
-IMPORTANTE:
-Este pacote contém o arquivo-fonte corrigido, não um APK recompilado/assinado.
-A correção tenta esm.sh, jsDelivr e esm.run. Se os três estiverem bloqueados ou
-indisponíveis na rede do aparelho, será necessário empacotar o SDK localmente
-no projeto-fonte para eliminar a dependência de CDNs.
+Correções: margem superior para respeitar a barra de status Android; cabeçalho móvel organizado; foto de perfil em círculo fixo com object-fit: cover, recorte interno e botão de edição separado.
+
+Validação realizada: scripts JavaScript embutidos passaram em node --check. Não foi possível executar teste visual no dispositivo nem gerar/assinar APK neste ambiente.

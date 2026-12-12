@@ -1,4 +1,3 @@
-
 name: Gerar APK Android
 
 on:
@@ -28,23 +27,23 @@ jobs:
 
       - name: Preparar Capacitor
         run: |
-          cat > package.json <<'EOF'
+          cat > package.json <<'EOF_PACKAGE'
           {
             "name": "santa-forca-android",
             "version": "2.2.2",
             "private": true
           }
-          EOF
+          EOF_PACKAGE
 
           npm install --save-exact @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
 
-          cat > capacitor.config.json <<'EOF'
+          cat > capacitor.config.json <<'EOF_CONFIG'
           {
             "appId": "br.com.santaforca.app",
             "appName": "Santa Força",
             "webDir": "www"
           }
-          EOF
+          EOF_CONFIG
 
       - name: Preparar arquivos do aplicativo
         run: |
@@ -60,10 +59,28 @@ jobs:
             ! -name "capacitor.config.json" \
             -exec cp -R {} www/ \;
 
+      - name: Preparar logo oficial para o Android
+        run: |
+          test -f santa-forca-app-icon.png || {
+            echo "ERRO: santa-forca-app-icon.png não foi encontrado na raiz do repositório."
+            exit 1
+          }
+          mkdir -p assets
+          cp santa-forca-app-icon.png assets/logo.png
+
       - name: Criar projeto Android
         run: |
           npx cap add android
           npx cap sync android
+
+      - name: Gerar ícones Android do Santa Força
+        run: |
+          npm install --save-dev @capacitor/assets
+          npx capacitor-assets generate --android \
+            --iconBackgroundColor '#080808' \
+            --iconBackgroundColorDark '#080808' \
+            --splashBackgroundColor '#080808' \
+            --splashBackgroundColorDark '#080808'
 
       - name: Compilar APK
         run: |
